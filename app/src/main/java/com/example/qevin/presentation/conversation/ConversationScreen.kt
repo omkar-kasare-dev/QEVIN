@@ -133,7 +133,7 @@ fun ConversationScreen(
                     onBackClick = onBackClick,
                     onVoiceCallClick = onVoiceCallClick,
                     onVideoCallClick = onVideoCallClick,
-                    onMoreClick = onMoreClick
+                    onMoreClick = { if (uiState.isGroup) onMoreClick() }
                 )
             },
             bottomBar = {
@@ -365,7 +365,8 @@ private fun ChatHeader(
         )
     }
 }
-
+//------------------
+/*
 @Composable
 private fun ChatMessageBubble(
     message: MessageUiModel
@@ -438,6 +439,98 @@ private fun ChatMessageBubble(
         }
     }
 }
+
+ */
+
+//-----------------------------
+@Composable
+private fun ChatMessageBubble(
+    message: MessageUiModel
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (message.isSent) Arrangement.End else Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.78f)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 14.dp,
+                        topEnd = 14.dp,
+                        bottomStart = if (message.isSent) 14.dp else 4.dp,
+                        bottomEnd = if (message.isSent) 4.dp else 14.dp
+                    )
+                )
+                .background(
+                    if (message.isSent) {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                QevinColors.Primary,
+                                QevinColors.PrimaryDark
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                QevinColors.ReceivedMessage,
+                                QevinColors.SurfaceVariant
+                            )
+                        )
+                    }
+                )
+                .padding(horizontal = 11.dp, vertical = 8.dp)
+        ) {
+            // Group chats: who sent this received message.
+            if (message.senderName != null) {
+                Text(
+                    text = message.senderName,
+                    color = QevinColors.Lavender,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+
+            Text(
+                text = message.text,
+                color = Color.White,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            Row(
+                modifier = Modifier.align(Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message.timeLabel,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 9.sp
+                )
+
+                if (message.isSent) {
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    // Delivery and read receipts are still to come.
+                    Text(
+                        text = "✓",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+//----------------------------------------
 
 @Composable
 private fun MessageComposer(
@@ -557,74 +650,127 @@ private fun ChatWallpaper() {
     Canvas(
         modifier = Modifier.fillMaxSize()
     ) {
+        // 1. Immersive Deep Space / Cyberpunk Gradient
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
                     QevinColors.Background,
-                    Color(0xFF10083C),
-                    Color(0xFF24105D)
+                    Color(0xFF0C052B),
+                    Color(0xFF1B0B4C),
+                    Color(0xFF08021A)
                 )
             )
         )
 
-        val stars = listOf(
-            Offset(size.width * 0.12f, size.height * 0.20f),
-            Offset(size.width * 0.32f, size.height * 0.12f),
-            Offset(size.width * 0.75f, size.height * 0.18f),
-            Offset(size.width * 0.88f, size.height * 0.31f),
-            Offset(size.width * 0.22f, size.height * 0.48f),
-            Offset(size.width * 0.65f, size.height * 0.40f),
-            Offset(size.width * 0.48f, size.height * 0.56f)
+        // 2. Holographic HUD / Radar Circles (Background Sci-Fi Accents)
+        val hudCenter = Offset(size.width * 0.85f, size.height * 0.25f)
+        drawCircle(
+            color = QevinColors.Lavender.copy(alpha = 0.08f),
+            radius = size.width * 0.3f,
+            center = hudCenter,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+        )
+        drawCircle(
+            color = QevinColors.Lavender.copy(alpha = 0.04f),
+            radius = size.width * 0.45f,
+            center = hudCenter,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.5.dp.toPx())
         )
 
-        stars.forEach { star ->
+        // 3. Connected Data Nodes (Futuristic Constellation)
+        val nodes = listOf(
+            Offset(size.width * 0.15f, size.height * 0.18f),
+            Offset(size.width * 0.35f, size.height * 0.12f),
+            Offset(size.width * 0.65f, size.height * 0.22f),
+            Offset(size.width * 0.85f, size.height * 0.35f),
+            Offset(size.width * 0.25f, size.height * 0.38f),
+            Offset(size.width * 0.50f, size.height * 0.45f)
+        )
+
+        // Draw connecting matrix lines
+        for (i in 0 until nodes.size - 1) {
+            drawLine(
+                color = QevinColors.Lavender.copy(alpha = 0.15f),
+                start = nodes[i],
+                end = nodes[i + 1],
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+
+        // Draw the glowing nodes
+        nodes.forEach { node ->
             drawCircle(
-                color = QevinColors.Lavender.copy(alpha = 0.55f),
-                radius = 1.2.dp.toPx(),
-                center = star
+                color = QevinColors.Lavender.copy(alpha = 0.3f),
+                radius = 4.dp.toPx(),
+                center = node
+            )
+            drawCircle(
+                color = QevinColors.Lavender.copy(alpha = 0.9f),
+                radius = 1.5.dp.toPx(),
+                center = node
             )
         }
 
-        val distantMountain = Path().apply {
-            moveTo(0f, size.height * 0.79f)
-            lineTo(size.width * 0.22f, size.height * 0.65f)
-            lineTo(size.width * 0.42f, size.height * 0.78f)
-            lineTo(size.width * 0.68f, size.height * 0.62f)
-            lineTo(size.width, size.height * 0.77f)
+        // 4. Futuristic Abstract Wave Terrain 1 (Midground Cyber Wave)
+        val cyberWave1 = Path().apply {
+            moveTo(0f, size.height * 0.70f)
+            cubicTo(
+                size.width * 0.3f, size.height * 0.62f,
+                size.width * 0.7f, size.height * 0.78f,
+                size.width, size.height * 0.68f
+            )
             lineTo(size.width, size.height)
             lineTo(0f, size.height)
             close()
         }
 
         drawPath(
-            path = distantMountain,
+            path = cyberWave1,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF302078),
-                    Color(0xFF130A3D)
+                    Color(0xFF321A7A).copy(alpha = 0.7f),
+                    Color(0xFF130638).copy(alpha = 0.9f)
                 )
             )
         )
 
-        val foregroundMountain = Path().apply {
-            moveTo(0f, size.height * 0.88f)
-            lineTo(size.width * 0.35f, size.height * 0.75f)
-            lineTo(size.width * 0.58f, size.height * 0.86f)
-            lineTo(size.width * 0.82f, size.height * 0.73f)
-            lineTo(size.width, size.height * 0.84f)
+        // 5. Futuristic Abstract Wave Terrain 2 (Foreground Neon Horizon)
+        val cyberWave2 = Path().apply {
+            moveTo(0f, size.height * 0.84f)
+            cubicTo(
+                size.width * 0.25f, size.height * 0.92f,
+                size.width * 0.75f, size.height * 0.78f,
+                size.width, size.height * 0.88f
+            )
             lineTo(size.width, size.height)
             lineTo(0f, size.height)
             close()
         }
 
         drawPath(
-            path = foregroundMountain,
+            path = cyberWave2,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF21105D),
+                    Color(0xFF24105D),
                     QevinColors.Background
                 )
             )
+        )
+
+        // 6. Glowing Horizon Energy Line
+        val horizonLine = Path().apply {
+            moveTo(0f, size.height * 0.84f)
+            cubicTo(
+                size.width * 0.25f, size.height * 0.92f,
+                size.width * 0.75f, size.height * 0.78f,
+                size.width, size.height * 0.88f
+            )
+        }
+
+        drawPath(
+            path = horizonLine,
+            color = QevinColors.Lavender.copy(alpha = 0.6f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
         )
     }
 }

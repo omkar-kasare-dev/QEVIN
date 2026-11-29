@@ -26,6 +26,8 @@ import com.example.qevin.presentation.calls.CallsScreen
 import com.example.qevin.presentation.conversation.ConversationScreen
 import com.example.qevin.presentation.conversation.NewConversationScreen
 import com.example.qevin.presentation.debug.DebugOpenChatScreen
+import com.example.qevin.presentation.group.GroupInfoScreen
+import com.example.qevin.presentation.group.NewGroupScreen
 import com.example.qevin.presentation.home.QEVINHomeScreen
 import com.example.qevin.presentation.onboarding.OnboardingScreen
 import com.example.qevin.presentation.people.PeopleScreen
@@ -239,6 +241,7 @@ fun QevinNavGraph(
         }
 
         // 8. New Chat
+        /*
         composable(AppRoute.NewChat) {
             NewConversationScreen(
                 onBackClick = {
@@ -257,6 +260,47 @@ fun QevinNavGraph(
                 }
             )
         }
+
+         */
+
+        // 8. New Chat
+        composable(AppRoute.NewChat) {
+            NewConversationScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onNewGroupClick = {
+                    navController.navigate(AppRoute.NewGroup)
+                },
+                onContactSelected = { conversationId ->
+                    navController.navigate(AppRoute.conversation(conversationId)) {
+                        popUpTo(AppRoute.NewChat) {
+                            inclusive = true
+                        }
+                    }
+                }
+            )
+        }
+
+        // 8b. New Group
+        composable(AppRoute.NewGroup) {
+            NewGroupScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onGroupCreated = { conversationId ->
+                    // Pops New Group and New Chat, so Back from the new group lands on Home.
+                    navController.navigate(AppRoute.conversation(conversationId)) {
+                        popUpTo(AppRoute.NewChat) {
+                            inclusive = true
+                        }
+                    }
+                }
+            )
+        }
+        //---------------------------------
+
+
 
         // Temporary Composable for testing.
         // TEMPORARY debug entry. Delete after Phase 5.
@@ -299,10 +343,32 @@ fun QevinNavGraph(
                     // Video call action
                 },
                 onMoreClick = {
-                    // Conversation options menu
+                    navController.navigate(AppRoute.groupInfo(conversationId))
                 }
             )
         }
+
+        //-------------------------
+        // 9b. Group info
+        composable(
+            route = AppRoute.GroupInfo,
+            arguments = listOf(
+                navArgument("conversationId") {
+                    type = NavType.StringType
+                }
+            )
+        ) {
+            GroupInfoScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onLeft = {
+                    // Back to Home, dropping the group chat and its info screen.
+                    navController.popBackStack(AppRoute.Home, inclusive = false)
+                }
+            )
+        }
+        //---------------------------
 
         // 10. Calls
         composable(AppRoute.Calls) {

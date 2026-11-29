@@ -18,6 +18,11 @@ object AppRoute {
     const val Calls = "calls"
     const val People = "people"
 
+    const val NewGroup = "new_group"
+
+    const val GroupInfo = "group_info/{conversationId}"
+    fun groupInfo(conversationId: String) = "group_info/$conversationId"
+
     // Individual screens
     const val Conversation = "conversation/{conversationId}"
     const val Profile = "profile"
