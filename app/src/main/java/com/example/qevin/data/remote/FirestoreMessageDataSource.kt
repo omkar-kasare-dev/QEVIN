@@ -34,7 +34,8 @@ class FirestoreMessageDataSource @Inject constructor(
     suspend fun sendTextMessage(
         conversationId: String,
         senderUid: String,
-        text: String
+        text: String,
+        messageId: String? = null
     ): String {
         val body = text.trim()
 
@@ -43,14 +44,31 @@ class FirestoreMessageDataSource @Inject constructor(
         require(body.isNotEmpty()) { "Message cannot be empty." }
         require(body.length <= MAX_TEXT_LENGTH) { "Message is too long." }
 
-        val conversationRef = conversationsCollection.document(conversationId)
-        val messageRef = conversationRef.collection(MESSAGES).document()
+        require(messageId == null || (messageId.isNotBlank() && '/' !in messageId)) {
+            "Message ID is not valid."
+        }
 
+        val conversationRef = conversationsCollection.document(conversationId)
+        val messageRef = if (messageId == null) {
+            conversationRef.collection(MESSAGES).document()
+        } else {
+            conversationRef.collection(MESSAGES).document(messageId)
+        }
         firestore.runTransaction { transaction ->
 
             // All reads before writes.
             val snapshot = transaction.get(conversationRef)
             val isNewConversation = !snapshot.exists()
+
+
+            // A retry of a message that already reached the server must neither
+            // fail nor be written twice. A brand-new conversation cannot contain
+            // it yet, and reading its messages would be denied by the rules.
+            if (!isNewConversation && messageId != null &&
+                transaction.get(messageRef).exists()
+            ) {
+                return@runTransaction Unit
+            }
 
             val participants: List<String> = if (isNewConversation) {
                 val recipient = ConversationIds.otherParticipant(conversationId, senderUid)

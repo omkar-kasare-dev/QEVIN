@@ -17,12 +17,14 @@ class MessageRepositoryImpl @Inject constructor(
     override suspend fun sendTextMessage(
         conversationId: String,
         senderUid: String,
-        text: String
+        text: String,
+        messageId: String?
     ): Result<String> = safeResult {
         dataSource.sendTextMessage(
             conversationId = conversationId,
             senderUid = senderUid,
-            text = text
+            text = text,
+            messageId = messageId
         )
     }
 

@@ -17,12 +17,16 @@ interface MessageRepository {
      * Sends a text message and updates the conversation summary
      * (lastMessage, updatedAt, unreadCounts). Creates the direct
      * conversation if [conversationId] is a valid direct ID that
-     * doesn't exist yet. Returns the new message's ID.
+     * doesn't exist yet. Returns the message's ID.
+     *
+     * With a [messageId], sending the same message again is safe: if it
+     * already reached the server, nothing is written a second time.
      */
     suspend fun sendTextMessage(
         conversationId: String,
         senderUid: String,
-        text: String
+        text: String,
+        messageId: String? = null
     ): Result<String>
 
     /**

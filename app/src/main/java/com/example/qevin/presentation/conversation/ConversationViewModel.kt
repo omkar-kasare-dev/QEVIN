@@ -4,6 +4,10 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.data.outbox.OutboxDao
+import com.example.qevin.data.outbox.OutboxMessageEntity
+import com.example.qevin.data.outbox.OutboxProcessor
+import com.example.qevin.data.outbox.OutboxState
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.ConversationType
@@ -18,7 +22,6 @@ import com.example.qevin.domain.repository.PresenceRepository
 import com.example.qevin.domain.repository.ProfileRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,8 +43,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -68,7 +69,7 @@ data class ConversationUiState(
 
 /** State of a message you sent. */
 enum class MessageStatus {
-    // Not confirmed by the server yet (sending).
+    // Not confirmed by the server yet (sending, or waiting for a connection).
     PENDING,
     // Stored on the server.
     SENT,
@@ -122,24 +123,13 @@ class ConversationViewModel @Inject constructor(
     private val messageRepository: MessageRepository,
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
-    private val presenceRepository: PresenceRepository
+    private val presenceRepository: PresenceRepository,
+    private val outboxDao: OutboxDao,
+    private val outboxProcessor: OutboxProcessor
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
     private data class Lookup<T>(val done: Boolean, val value: T? = null)
-
-    private enum class OutState { SENDING, FAILED, SENT }
-
-    /** A message you sent that the live list does not contain yet. */
-    private data class OutgoingMessage(
-        val localId: String,
-        val text: String,
-        val createdAt: Long,
-        val state: OutState,
-        // Set once the server confirmed it, so the bubble can be swapped for
-        // the real message without a gap or a duplicate.
-        val serverId: String? = null
-    )
 
     private val conversationId: String =
         savedStateHandle.get<String>("conversationId").orEmpty()
@@ -165,13 +155,6 @@ class ConversationViewModel @Inject constructor(
     private val senderNames = MutableStateFlow<Map<String, String>>(emptyMap())
     private val requestedSenders = mutableSetOf<String>()
 
-    // --- Outgoing messages ------------------------------------------------
-
-    private val outbox = MutableStateFlow<List<OutgoingMessage>>(emptyList())
-
-    // Sends one at a time, so messages keep the order they were typed in.
-    private val sendMutex = Mutex()
-
     // --- Pagination state -------------------------------------------------
 
     // Everything confirmed by the server that this screen has seen: older
@@ -191,6 +174,11 @@ class ConversationViewModel @Inject constructor(
         { it.sentAt ?: Long.MAX_VALUE },
         { it.id }
     )
+
+    init {
+        // Also started from Home. Repeated calls are ignored.
+        outboxProcessor.start()
+    }
 
     val olderState: StateFlow<OlderState> = combine(
         liveWindowFull, reachedStart, loadingOlder, olderFailed
@@ -243,6 +231,10 @@ class ConversationViewModel @Inject constructor(
     // SENDING
     // --------------------------------------------------
 
+    /**
+     * Saves the message locally and hands it to the outbox, which sends it
+     * (now, or when the connection returns).
+     */
     fun sendMessage(text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
@@ -270,71 +262,32 @@ class ConversationViewModel @Inject constructor(
                 return@launch
             }
 
-            val entry = OutgoingMessage(
-                localId = "local_${UUID.randomUUID()}",
-                text = body,
-                createdAt = System.currentTimeMillis(),
-                state = OutState.SENDING
+            outboxDao.insert(
+                OutboxMessageEntity(
+                    localId = UUID.randomUUID().toString(),
+                    conversationId = conversationId,
+                    senderUid = uid,
+                    text = body,
+                    createdAt = System.currentTimeMillis(),
+                    state = OutboxState.QUEUED
+                )
             )
-            outbox.update { it + entry }
-
-            deliver(uid, entry.localId)
+            outboxProcessor.kick()
         }
     }
 
-    /** Tries again to send a message that failed. */
+    /** Queues a message that failed to be sent. */
     fun retry(localId: String) {
-        val failed = outbox.value.firstOrNull {
-            it.localId == localId && it.state == OutState.FAILED
-        } ?: return
-
-        updateEntry(failed.localId) { it.copy(state = OutState.SENDING) }
-
         viewModelScope.launch {
-            val uid = authRepository.currentUser.first()?.id
-            if (uid == null) {
-                updateEntry(failed.localId) { it.copy(state = OutState.FAILED) }
-                _errors.tryEmit("You are signed out.")
-                return@launch
-            }
-
-            deliver(uid, failed.localId)
+            outboxDao.requeue(localId)
+            outboxProcessor.kick()
         }
     }
 
     /** Removes a message that failed to send. */
     fun discard(localId: String) {
-        outbox.update { list ->
-            list.filterNot { it.localId == localId && it.state == OutState.FAILED }
-        }
-    }
-
-    private suspend fun deliver(uid: String, localId: String) {
-        val text = outbox.value.firstOrNull { it.localId == localId }?.text ?: return
-
-        sendMutex
-            .withLock { messageRepository.sendTextMessage(conversationId, uid, text) }
-            .onSuccess { serverId ->
-                Log.d(TAG, "Message sent to $conversationId")
-                updateEntry(localId) { it.copy(state = OutState.SENT, serverId = serverId) }
-
-                // Normally the live list shows the real message first and
-                // hides this entry. This removes it if that never happens.
-                delay(SENT_LINGER_MS)
-                outbox.update { list -> list.filterNot { it.localId == localId } }
-            }
-            .onFailure { error ->
-                Log.e(TAG, "Send failed", error)
-                updateEntry(localId) { it.copy(state = OutState.FAILED) }
-            }
-    }
-
-    private fun updateEntry(
-        localId: String,
-        change: (OutgoingMessage) -> OutgoingMessage
-    ) {
-        outbox.update { list ->
-            list.map { if (it.localId == localId) change(it) else it }
+        viewModelScope.launch {
+            outboxDao.deleteFailed(localId)
         }
     }
 
@@ -379,7 +332,6 @@ class ConversationViewModel @Inject constructor(
             reachedStart.value = false
             olderFailed.value = false
             liveWindowFull.value = false
-            outbox.value = emptyList()
         }
 
         return conversationExists
@@ -405,19 +357,24 @@ class ConversationViewModel @Inject constructor(
                     senderNames,
                     isGroupChat,
                     currentConversation,
-                    outbox
+                    outboxDao.observe(conversationId, uid)
                 ) { list, names, isGroup, conversation, pending ->
                     val serverIds = list.mapTo(HashSet()) { it.id }
+                    val now = System.currentTimeMillis()
 
                     val confirmed: List<Pair<Long?, MessageUiModel>> = list.mapNotNull { message ->
                         toUiModel(message, uid, isGroup, names, conversation)
                             ?.let { model -> message.sentAt to model }
                     }
 
-                    // Entries the live list already contains are hidden, so
-                    // a confirmed message never shows twice.
+                    // The message ID equals the local ID, so anything the live
+                    // list already contains is hidden: no duplicates, no gap.
                     val outgoing: List<Pair<Long?, MessageUiModel>> = pending
-                        .filterNot { it.serverId != null && it.serverId in serverIds }
+                        .filterNot { entry ->
+                            entry.localId in serverIds ||
+                                    (entry.state == OutboxState.SENT &&
+                                            now - (entry.sentAt ?: entry.createdAt) > SENT_VISIBLE_MS)
+                        }
                         .map { entry -> entry.createdAt to entry.toUiModel() }
 
                     buildItems(confirmed + outgoing)
@@ -428,16 +385,16 @@ class ConversationViewModel @Inject constructor(
             }
     }
 
-    private fun OutgoingMessage.toUiModel(): MessageUiModel = MessageUiModel(
+    private fun OutboxMessageEntity.toUiModel(): MessageUiModel = MessageUiModel(
         id = localId,
         text = text,
         timeLabel = formatTime(createdAt),
         isSent = true,
         senderName = null,
         status = when (state) {
-            OutState.SENDING -> MessageStatus.PENDING
-            OutState.FAILED -> MessageStatus.FAILED
-            OutState.SENT -> MessageStatus.SENT
+            OutboxState.FAILED -> MessageStatus.FAILED
+            OutboxState.SENT -> MessageStatus.SENT
+            else -> MessageStatus.PENDING
         }
     )
 
@@ -726,7 +683,7 @@ class ConversationViewModel @Inject constructor(
     private companion object {
         const val TAG = "QEVIN_SEND"
         const val STOP_TIMEOUT_MS = 5_000L
-        const val SENT_LINGER_MS = 5_000L
+        const val SENT_VISIBLE_MS = 60_000L
         const val MAX_MESSAGE_LENGTH = 4_000
         const val UNKNOWN_NAME = "Unknown user"
     }
