@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.MessageRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -22,14 +25,16 @@ import javax.inject.Singleton
 /**
  * Sends queued messages in order, retrying transient failures with backoff.
  * Lives as long as the app process. Call [start] from any screen; repeated
- * calls are ignored.
+ * calls are ignored. [OutboxWorker] uses the same [sendPending], so the app
+ * and the background job never send at the same time.
  */
 @Singleton
 class OutboxProcessor @Inject constructor(
     private val dao: OutboxDao,
     private val messageRepository: MessageRepository,
     private val authRepository: AuthRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val scheduler: OutboxScheduler
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -38,17 +43,22 @@ class OutboxProcessor @Inject constructor(
     // Conflated: many requests while busy collapse into one more pass.
     private val kicks = Channel<Unit>(Channel.CONFLATED)
 
+    // Only one pass at a time, whether it comes from the app or the worker.
+    private val passMutex = Mutex()
+
     private var retryJob: Job? = null
     private var failures = 0
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
 
-        // The single worker. Passes never overlap, so order is kept.
+        // The single in-app worker.
         scope.launch {
             for (ignored in kicks) {
                 try {
-                    drain()
+                    sendPending()
+                } catch (exception: CancellationException) {
+                    throw exception
                 } catch (exception: Exception) {
                     Log.e(TAG, "Outbox pass failed", exception)
                 }
@@ -74,16 +84,27 @@ class OutboxProcessor @Inject constructor(
         kicks.trySend(Unit)
     }
 
-    private suspend fun drain() {
-        val uid = authRepository.currentUser.first()?.id ?: return
+    /** True when the signed-in user still has messages waiting to be sent. */
+    suspend fun hasQueued(): Boolean {
+        val uid = authRepository.currentUser.first()?.id ?: return false
+        return dao.getQueued(uid).isNotEmpty()
+    }
+
+    /**
+     * One sending pass over the signed-in user's queue, oldest first.
+     * Returns true when at least one message reached the server.
+     */
+    suspend fun sendPending(): Boolean = passMutex.withLock {
+        val uid = authRepository.currentUser.first()?.id ?: return@withLock false
 
         // Housekeeping: confirmed messages no longer need a local copy.
         dao.purgeSent(System.currentTimeMillis() - SENT_KEEP_MS)
 
-        if (!networkMonitor.isOnline.value) return
+        if (!networkMonitor.isOnline.value) return@withLock false
 
-        val blockedConversations = HashSet<String>()
+        var sentAny = false
         var needsRetry = false
+        val blockedConversations = HashSet<String>()
 
         for (message in dao.getQueued(uid)) {
             // Keep order: if an earlier message in this chat hit a network
@@ -99,6 +120,7 @@ class OutboxProcessor @Inject constructor(
                 )
                 .onSuccess {
                     failures = 0
+                    sentAny = true
                     dao.markSent(message.localId, System.currentTimeMillis())
                 }
                 .onFailure { error ->
@@ -113,7 +135,14 @@ class OutboxProcessor @Inject constructor(
                 }
         }
 
-        if (needsRetry) scheduleRetry()
+        if (needsRetry) {
+            // Retry soon while the app is alive, and make sure Android still
+            // tries if the process is killed in the meantime.
+            scheduleRetry()
+            scheduler.schedule()
+        }
+
+        sentAny
     }
 
     private fun scheduleRetry() {

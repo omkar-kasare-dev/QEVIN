@@ -50,6 +50,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
 import javax.inject.Inject
+import com.example.qevin.data.outbox.OutboxScheduler
 
 /**
  * What the conversation header needs. [title] is null while it is still
@@ -125,7 +126,8 @@ class ConversationViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val presenceRepository: PresenceRepository,
     private val outboxDao: OutboxDao,
-    private val outboxProcessor: OutboxProcessor
+    private val outboxProcessor: OutboxProcessor,
+    private val outboxScheduler: OutboxScheduler
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -273,6 +275,7 @@ class ConversationViewModel @Inject constructor(
                 )
             )
             outboxProcessor.kick()
+            outboxScheduler.schedule()
         }
     }
 
@@ -281,6 +284,7 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch {
             outboxDao.requeue(localId)
             outboxProcessor.kick()
+            outboxScheduler.schedule()
         }
     }
 

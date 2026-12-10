@@ -80,6 +80,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
+    // Background sending of queued messages
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
