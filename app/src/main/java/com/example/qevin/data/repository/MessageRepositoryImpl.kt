@@ -18,7 +18,7 @@ class MessageRepositoryImpl @Inject constructor(
         conversationId: String,
         senderUid: String,
         text: String
-    ): Result<Unit> = safeResult {
+    ): Result<String> = safeResult {
         dataSource.sendTextMessage(
             conversationId = conversationId,
             senderUid = senderUid,
@@ -40,6 +40,19 @@ class MessageRepositoryImpl @Inject constructor(
         dataSource
             .observeMessages(conversationId)
             .distinctUntilChanged()
+
+
+    override suspend fun loadOlderMessages(
+        conversationId: String,
+        beforeMessageId: String,
+        pageSize: Int
+    ): Result<List<Message>> = safeResult {
+        dataSource.loadOlderMessages(
+            conversationId = conversationId,
+            beforeMessageId = beforeMessageId,
+            pageSize = pageSize
+        )
+    }
 
     private suspend fun <T> safeResult(block: suspend () -> T): Result<T> {
         return try {

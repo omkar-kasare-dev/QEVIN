@@ -35,7 +35,7 @@ class FirestoreMessageDataSource @Inject constructor(
         conversationId: String,
         senderUid: String,
         text: String
-    ) {
+    ): String {
         val body = text.trim()
 
         require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
@@ -112,6 +112,7 @@ class FirestoreMessageDataSource @Inject constructor(
 
             Unit
         }.await()
+        return messageRef.id
     }
 
     /**
@@ -188,6 +189,38 @@ class FirestoreMessageDataSource @Inject constructor(
             Log.w(TAG, "Skipping invalid message ${document.id}", exception)
             null
         }
+    }
+
+    /**
+     * One page of messages older than [beforeMessageId], oldest first.
+     * The cursor is the real document, so messages with the same timestamp
+     * are never skipped.
+     */
+    suspend fun loadOlderMessages(
+        conversationId: String,
+        beforeMessageId: String,
+        pageSize: Int
+    ): List<Message> {
+        require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
+        require(beforeMessageId.isNotBlank()) { "Message ID cannot be empty." }
+        require(pageSize > 0) { "Page size must be positive." }
+
+        val messagesRef = conversationsCollection
+            .document(conversationId)
+            .collection(MESSAGES)
+
+        val cursor = messagesRef.document(beforeMessageId).get().await()
+        check(cursor.exists()) { "Message not found." }
+
+        return messagesRef
+            .orderBy(MessageDocument.FIELD_SENT_AT, Query.Direction.DESCENDING)
+            .startAfter(cursor)
+            .limit(pageSize.toLong())
+            .get()
+            .await()
+            .documents
+            .mapNotNull(::parseMessage)
+            .reversed() // newest-first from the query, so reverse for display
     }
 
     private companion object {

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.SentimentSatisfiedAlt
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -72,6 +73,10 @@ import coil.compose.AsyncImage
 import com.example.qevin.core.designsystem.color.QevinColors
 
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @Composable
 fun ConversationScreen(
@@ -83,7 +88,8 @@ fun ConversationScreen(
     viewModel: ConversationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val items by viewModel.messages.collectAsStateWithLifecycle()
+    val olderState by viewModel.olderState.collectAsStateWithLifecycle()
 
     // Real conversations use the loaded title. Sample IDs ("rahul", ...) fall
     // back to the old lookup. While loading, show nothing rather than flicker.
@@ -104,11 +110,48 @@ fun ConversationScreen(
     val listState = rememberLazyListState()
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
 
-    // Scroll to the newest message when one arrives or when the keyboard opens
-    LaunchedEffect(messages.size, imeBottom > 0) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    // The first batch of messages jumps straight to the newest one.
+    var didInitialScroll by remember(conversationId) { mutableStateOf(false) }
+    val lastKey = items.lastOrNull()?.key
+
+    // Runs when the newest row changes. Loading older messages adds rows at
+    // the top, so it does not trigger this and never moves you to the bottom.
+    LaunchedEffect(lastKey) {
+        if (items.isEmpty()) return@LaunchedEffect
+
+        if (!didInitialScroll) {
+            listState.scrollToItem(items.lastIndex)
+            didInitialScroll = true
+            return@LaunchedEffect
         }
+
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val sentByMe = (items.last() as? ChatItem.Bubble)?.message?.isSent == true
+
+        // Follow new messages only for your own, or when already near the
+        // bottom, so reading history isn't interrupted.
+        if (sentByMe || lastVisible >= items.lastIndex - 2) {
+            listState.animateScrollToItem(items.lastIndex)
+        }
+    }
+
+    // Scroll to the newest message when the keyboard opens
+    LaunchedEffect(imeBottom > 0) {
+        if (imeBottom > 0 && items.isNotEmpty()) {
+            listState.animateScrollToItem(items.lastIndex)
+        }
+    }
+
+    // Load older messages when the top of the list is reached.
+    LaunchedEffect(didInitialScroll) {
+        if (!didInitialScroll) return@LaunchedEffect
+
+        snapshotFlow {
+            listState.firstVisibleItemIndex <= 3 && olderState == OlderState.AVAILABLE
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect { viewModel.loadOlder() }
     }
 
     Box(
@@ -141,7 +184,7 @@ fun ConversationScreen(
             bottomBar = {
                 MessageComposer(
                     value = messageText,
-                    onValueChange = { messageText = it },
+                    onValueChange = { if (it.length <= 4000) messageText = it },
                     onSendClick = {
                         val trimmedMessage = messageText.trim()
                         if (trimmedMessage.isNotEmpty()) {
@@ -168,14 +211,38 @@ fun ConversationScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(
-                        items = messages,
-                        key = { it.id }
-                    ) { message ->
-                        ChatMessageBubble(message = message)
+                        items = items,
+                        key = { it.key }
+                    ) { item ->
+                        when (item) {
+                            is ChatItem.DateHeader -> DateSeparator(label = item.label)
+                            is ChatItem.Bubble -> ChatMessageBubble(
+                                message = item.message,
+                                onRetry = viewModel::retry,
+                                onDiscard = viewModel::discard
+                            )
+                        }
                     }
                 }
 
-                if (messages.isEmpty() && !uiState.isLoading) {
+                when (olderState) {
+                    OlderState.LOADING -> OlderMessagesPill(
+                        text = "Loading earlier messages…",
+                        showSpinner = true,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+
+                    OlderState.FAILED -> OlderMessagesPill(
+                        text = "Couldn't load earlier messages. Tap to retry",
+                        showSpinner = false,
+                        onClick = viewModel::loadOlder,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+
+                    else -> Unit
+                }
+
+                if (items.isEmpty() && !uiState.isLoading) {
                     Text(
                         text = "No messages yet.\nSay hello 👋",
                         color = QevinColors.TextSecondary,
@@ -371,7 +438,9 @@ private fun ChatHeader(
 
 @Composable
 private fun ChatMessageBubble(
-    message: MessageUiModel
+    message: MessageUiModel,
+    onRetry: (String) -> Unit,
+    onDiscard: (String) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -464,12 +533,57 @@ private fun ChatMessageBubble(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
+
+                        MessageStatus.FAILED -> Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = "Not sent",
+                            tint = FailedColor,
+                            modifier = Modifier.size(11.dp)
+                        )
                     }
+                }
+            }
+
+            if (message.status == MessageStatus.FAILED) {
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Not sent",
+                        color = FailedColor,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "Retry",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onRetry(message.id) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "Discard",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onDiscard(message.id) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
                 }
             }
         }
     }
 }
+
+// Light red that stays readable on the violet bubble.
+private val FailedColor = Color(0xFFFFB4AB)
 
 //----------------------------------------
 
@@ -712,6 +826,58 @@ private fun ChatWallpaper() {
             path = horizonLine,
             color = QevinColors.Lavender.copy(alpha = 0.6f),
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun DateSeparator(label: String) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = QevinColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(QevinColors.SurfaceVariant.copy(alpha = 0.7f))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun OlderMessagesPill(
+    text: String,
+    showSpinner: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(QevinColors.ElevatedSurface.copy(alpha = 0.95f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showSpinner) {
+            CircularProgressIndicator(
+                color = QevinColors.Lavender,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+
+        Text(
+            text = text,
+            color = QevinColors.TextPrimary,
+            fontSize = 11.sp
         )
     }
 }

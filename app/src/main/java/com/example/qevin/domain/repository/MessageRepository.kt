@@ -3,19 +3,27 @@ package com.example.qevin.domain.repository
 import com.example.qevin.domain.model.Message
 import kotlinx.coroutines.flow.Flow
 
+object MessagePaging {
+    /** Newest messages kept live. */
+    const val LIVE_WINDOW = 50
+
+    /** Messages fetched per "load older" request. */
+    const val PAGE_SIZE = 50
+}
+
 interface MessageRepository {
 
     /**
      * Sends a text message and updates the conversation summary
      * (lastMessage, updatedAt, unreadCounts). Creates the direct
      * conversation if [conversationId] is a valid direct ID that
-     * doesn't exist yet.
+     * doesn't exist yet. Returns the new message's ID.
      */
     suspend fun sendTextMessage(
         conversationId: String,
         senderUid: String,
         text: String
-    ): Result<Unit>
+    ): Result<String>
 
     /**
      * Sets the given user's unread count on the conversation to zero.
@@ -34,4 +42,15 @@ interface MessageRepository {
      * The listener is removed when collection stops.
      */
     fun observeMessages(conversationId: String): Flow<List<Message>>
+
+    /**
+     * One page of messages older than [beforeMessageId], returned oldest
+     * first. A result shorter than [pageSize] means the start of the
+     * conversation was reached. Fails when offline and not cached.
+     */
+    suspend fun loadOlderMessages(
+        conversationId: String,
+        beforeMessageId: String,
+        pageSize: Int
+    ): Result<List<Message>>
 }
