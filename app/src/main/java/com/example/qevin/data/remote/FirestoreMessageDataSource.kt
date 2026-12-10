@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.channels.awaitClose
@@ -114,8 +115,9 @@ class FirestoreMessageDataSource @Inject constructor(
     }
 
     /**
-     * Sets unreadCounts.<uid> to 0 using a field-path update, so other
-     * participants' counts are never touched. A missing document is ignored.
+     * Sets unreadCounts.<uid> to 0 and readAt.<uid> to the server time using
+     * field-path updates, so other participants' entries are never touched.
+     * A missing document is ignored.
      */
     suspend fun markConversationRead(
         conversationId: String,
@@ -127,7 +129,10 @@ class FirestoreMessageDataSource @Inject constructor(
         try {
             conversationsCollection
                 .document(conversationId)
-                .update(FieldPath.of(FIELD_UNREAD_COUNTS, uid), 0L)
+                .update(
+                    FieldPath.of(FIELD_UNREAD_COUNTS, uid), 0L,
+                    FieldPath.of(FIELD_READ_AT, uid), FieldValue.serverTimestamp()
+                )
                 .await()
         } catch (exception: FirebaseFirestoreException) {
             if (exception.code == FirebaseFirestoreException.Code.NOT_FOUND) return
@@ -137,8 +142,8 @@ class FirestoreMessageDataSource @Inject constructor(
 
     /**
      * The newest [limit] messages, returned oldest first. Your own pending
-     * writes appear immediately (latency compensation), with an estimated
-     * server timestamp.
+     * writes appear immediately (latency compensation) and are flagged until
+     * the server confirms them.
      */
     fun observeMessages(
         conversationId: String,
@@ -150,7 +155,8 @@ class FirestoreMessageDataSource @Inject constructor(
             .collection(MessageDocument.COLLECTION)
             .orderBy(MessageDocument.FIELD_SENT_AT, Query.Direction.DESCENDING)
             .limit(limit)
-            .addSnapshotListener { snapshot, error ->
+            // INCLUDE so we are also notified when a pending write is confirmed.
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
 
                 if (error != null) {
                     close(error)
@@ -174,7 +180,10 @@ class FirestoreMessageDataSource @Inject constructor(
                     MessageDocument::class.java,
                     ServerTimestampBehavior.ESTIMATE
                 )
-                ?.toDomainOrNull(document.id)
+                ?.toDomainOrNull(
+                    documentId = document.id,
+                    isPending = document.metadata.hasPendingWrites()
+                )
         } catch (exception: RuntimeException) {
             Log.w(TAG, "Skipping invalid message ${document.id}", exception)
             null
@@ -186,6 +195,7 @@ class FirestoreMessageDataSource @Inject constructor(
         const val MESSAGES = "messages"
         const val STATUS_SENT = "sent"
         const val FIELD_UNREAD_COUNTS = "unreadCounts"
+        const val FIELD_READ_AT = "readAt"
         const val MAX_TEXT_LENGTH = 4000
         const val PREVIEW_LENGTH = 200
         const val MESSAGE_LIMIT = 100L

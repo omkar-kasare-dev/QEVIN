@@ -6,5 +6,7 @@ data class Message(
     val text: String,
     val type: MessageType,
     // Null only briefly, while the server timestamp is still pending.
-    val sentAt: Long?
+    val sentAt: Long?,
+    // True until the server has confirmed the write.
+    val isPending: Boolean = false
 )

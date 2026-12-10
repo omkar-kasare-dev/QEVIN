@@ -71,6 +71,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.qevin.core.designsystem.color.QevinColors
 
+import androidx.compose.material.icons.rounded.Schedule
+
 @Composable
 fun ConversationScreen(
     conversationId: String,
@@ -366,83 +368,7 @@ private fun ChatHeader(
     }
 }
 //------------------
-/*
-@Composable
-private fun ChatMessageBubble(
-    message: MessageUiModel
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.isSent) Arrangement.End else Arrangement.Start
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.78f)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 14.dp,
-                        topEnd = 14.dp,
-                        bottomStart = if (message.isSent) 14.dp else 4.dp,
-                        bottomEnd = if (message.isSent) 4.dp else 14.dp
-                    )
-                )
-                .background(
-                    if (message.isSent) {
-                        Brush.linearGradient(
-                            colors = listOf(
-                                QevinColors.Primary,
-                                QevinColors.PrimaryDark
-                            )
-                        )
-                    } else {
-                        Brush.linearGradient(
-                            colors = listOf(
-                                QevinColors.ReceivedMessage,
-                                QevinColors.SurfaceVariant
-                            )
-                        )
-                    }
-                )
-                .padding(horizontal = 11.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = message.text,
-                color = Color.White,
-                fontSize = 13.sp,
-                lineHeight = 18.sp
-            )
 
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Row(
-                modifier = Modifier.align(Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = message.timeLabel,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 9.sp
-                )
-
-                if (message.isSent) {
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    // Delivery and read receipts arrive in Phase 5.
-                    Text(
-                        text = "✓",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
- */
-
-//-----------------------------
 @Composable
 private fun ChatMessageBubble(
     message: MessageUiModel
@@ -517,13 +443,28 @@ private fun ChatMessageBubble(
                 if (message.isSent) {
                     Spacer(modifier = Modifier.width(4.dp))
 
-                    // Delivery and read receipts are still to come.
-                    Text(
-                        text = "✓",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    when (message.status) {
+                        MessageStatus.PENDING -> Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = "Sending",
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(10.dp)
+                        )
+
+                        MessageStatus.SENT -> Text(
+                            text = "✓",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        MessageStatus.READ -> Text(
+                            text = "✓✓",
+                            color = QevinColors.Lavender,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }

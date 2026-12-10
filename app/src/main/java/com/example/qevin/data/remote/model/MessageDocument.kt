@@ -25,7 +25,7 @@ data class MessageDocument(
 ) {
 
     /** Null for messages with no sender, which cannot be shown correctly. */
-    fun toDomainOrNull(documentId: String): Message? {
+    fun toDomainOrNull(documentId: String, isPending: Boolean): Message? {
         if (senderId.isBlank()) return null
 
         return Message(
@@ -33,7 +33,8 @@ data class MessageDocument(
             senderId = senderId,
             text = text,
             type = MessageType.fromValue(type),
-            sentAt = sentAt?.time
+            sentAt = sentAt?.time,
+            isPending = isPending
         )
     }
 
