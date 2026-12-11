@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.example.qevin.data.outbox.OutboxDao
 import com.example.qevin.data.outbox.OutboxDatabase
+import com.example.qevin.data.outbox.OutboxMigrations
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -21,6 +22,7 @@ object OutboxModule {
         @ApplicationContext context: Context
     ): OutboxDatabase =
         Room.databaseBuilder(context, OutboxDatabase::class.java, "qevin_outbox.db")
+            .addMigrations(*OutboxMigrations.ALL)
             .build()
 
     @Provides

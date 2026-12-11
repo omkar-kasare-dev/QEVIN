@@ -6,7 +6,7 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [OutboxMessageEntity::class],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class OutboxDatabase : RoomDatabase() {
     abstract fun outboxDao(): OutboxDao

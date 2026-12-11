@@ -4,10 +4,6 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.qevin.data.outbox.OutboxDao
-import com.example.qevin.data.outbox.OutboxMessageEntity
-import com.example.qevin.data.outbox.OutboxProcessor
-import com.example.qevin.data.outbox.OutboxState
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.ConversationType
@@ -31,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -51,6 +46,10 @@ import java.time.format.FormatStyle
 import java.util.UUID
 import javax.inject.Inject
 import com.example.qevin.data.outbox.OutboxScheduler
+
+import com.example.qevin.domain.model.OutboxMessage
+import com.example.qevin.domain.model.OutboxStatus
+import com.example.qevin.domain.repository.OutboxRepository
 
 /**
  * What the conversation header needs. [title] is null while it is still
@@ -125,9 +124,7 @@ class ConversationViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
     private val presenceRepository: PresenceRepository,
-    private val outboxDao: OutboxDao,
-    private val outboxProcessor: OutboxProcessor,
-    private val outboxScheduler: OutboxScheduler
+    private val outboxRepository: OutboxRepository
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -179,7 +176,7 @@ class ConversationViewModel @Inject constructor(
 
     init {
         // Also started from Home. Repeated calls are ignored.
-        outboxProcessor.start()
+        outboxRepository.start()
     }
 
     val olderState: StateFlow<OlderState> = combine(
@@ -264,35 +261,22 @@ class ConversationViewModel @Inject constructor(
                 return@launch
             }
 
-            outboxDao.insert(
-                OutboxMessageEntity(
-                    localId = UUID.randomUUID().toString(),
-                    conversationId = conversationId,
-                    senderUid = uid,
-                    text = body,
-                    createdAt = System.currentTimeMillis(),
-                    state = OutboxState.QUEUED
-                )
+            outboxRepository.enqueue(
+                conversationId = conversationId,
+                senderUid = uid,
+                text = body
             )
-            outboxProcessor.kick()
-            outboxScheduler.schedule()
         }
     }
 
     /** Queues a message that failed to be sent. */
     fun retry(localId: String) {
-        viewModelScope.launch {
-            outboxDao.requeue(localId)
-            outboxProcessor.kick()
-            outboxScheduler.schedule()
-        }
+        viewModelScope.launch { outboxRepository.retry(localId) }
     }
 
     /** Removes a message that failed to send. */
     fun discard(localId: String) {
-        viewModelScope.launch {
-            outboxDao.deleteFailed(localId)
-        }
+        viewModelScope.launch { outboxRepository.discard(localId) }
     }
 
     // --------------------------------------------------
@@ -361,7 +345,7 @@ class ConversationViewModel @Inject constructor(
                     senderNames,
                     isGroupChat,
                     currentConversation,
-                    outboxDao.observe(conversationId, uid)
+                    outboxRepository.observe(conversationId, uid)
                 ) { list, names, isGroup, conversation, pending ->
                     val serverIds = list.mapTo(HashSet()) { it.id }
                     val now = System.currentTimeMillis()
@@ -376,7 +360,7 @@ class ConversationViewModel @Inject constructor(
                     val outgoing: List<Pair<Long?, MessageUiModel>> = pending
                         .filterNot { entry ->
                             entry.localId in serverIds ||
-                                    (entry.state == OutboxState.SENT &&
+                                    (entry.status == OutboxStatus.SENT &&
                                             now - (entry.sentAt ?: entry.createdAt) > SENT_VISIBLE_MS)
                         }
                         .map { entry -> entry.createdAt to entry.toUiModel() }
@@ -389,16 +373,16 @@ class ConversationViewModel @Inject constructor(
             }
     }
 
-    private fun OutboxMessageEntity.toUiModel(): MessageUiModel = MessageUiModel(
+    private fun OutboxMessage.toUiModel(): MessageUiModel = MessageUiModel(
         id = localId,
         text = text,
         timeLabel = formatTime(createdAt),
         isSent = true,
         senderName = null,
-        status = when (state) {
-            OutboxState.FAILED -> MessageStatus.FAILED
-            OutboxState.SENT -> MessageStatus.SENT
-            else -> MessageStatus.PENDING
+        status = when (status) {
+            OutboxStatus.FAILED -> MessageStatus.FAILED
+            OutboxStatus.SENT -> MessageStatus.SENT
+            OutboxStatus.QUEUED -> MessageStatus.PENDING
         }
     )
 
