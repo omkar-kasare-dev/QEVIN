@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.example.qevin.data.outbox.OutboxProcessor
+import com.example.qevin.domain.repository.OutboxRepository
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -40,12 +40,12 @@ class HomeViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
     private val presenceRepository: PresenceRepository,
-    private val outboxProcessor: OutboxProcessor
+    private val outboxRepository: OutboxRepository
 ) : ViewModel() {
 
     init {
         // Sends messages left over from a previous session, as soon as Home opens.
-        outboxProcessor.start()
+        outboxRepository.start()
     }
 
     /** Internal list state. Holds domain conversations; mapped to UI models at the end. */
