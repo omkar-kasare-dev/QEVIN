@@ -4,7 +4,7 @@
 
 **A modern, privacy-focused personal messaging application built to make communication simple, meaningful and secure.**
 
-<p align="center">   <img src="docs/images/qevin-banner.png" alt="QEVIN Banner" width="100%" /> </p>
+<p align="center">   <img src="docs/images/screenshots/qevin-banner.png" alt="QEVIN Banner" width="100%" /> </p>
 
 <p align="center">   <strong>Connect privately. Communicate freely. Stay connected.</strong> </p>
 
