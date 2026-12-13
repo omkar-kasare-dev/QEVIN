@@ -78,7 +78,7 @@ QEVIN follows a custom design language developed specifically for the applicatio
 | 1 | Authentication and user profile | ✅ |
 | 2 | Home, live conversations, presence, unread badges | ✅ |
 | 3 | Chats, Groups and Calls tabs with live data | ✅ |
-| 4 | User discovery (search users, contacts, people) | 🟡 |
+| 4 | User discovery (search users, contacts, people) | ✅ |
 | 5 | Messaging: groups, receipts, history, offline sending | 🟡 |
 | 6 | Media sharing | 🚧 |
 | 7 | Voice and video calling | 🚧 |
@@ -105,11 +105,11 @@ QEVIN follows a custom design language developed specifically for the applicatio
 - ✅ Real-time messages with the newest 50 live.
 - ✅ Real conversation header (name, photo, online status or member count).
 - ✅ Mark-as-read when a conversation is opened.
-- 🟡 Read receipts: sending (clock), sent (✓) and read (✓✓).
-- 🟡 Date separators (Today, Yesterday, weekday, date).
-- 🟡 Older messages load in pages of 50 while scrolling up.
-- 🟡 Group creation (3 to 50 members).
-- 🟡 Group messaging with sender names on received messages.
+- ✅ Read receipts: sending (clock), sent (✓) and read (✓✓).
+- ✅ Date separators (Today, Yesterday, weekday, date).
+- ✅ Older messages load in pages of 50 while scrolling up.
+- ✅ Group creation (3 to 50 members).
+- ✅ Group messaging with sender names on received messages.
 - 🟡 Group info: member list, rename (creator only), leave group.
 
 #### 4. Reliable sending
