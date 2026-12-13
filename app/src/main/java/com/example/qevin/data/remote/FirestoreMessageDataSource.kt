@@ -241,6 +241,60 @@ class FirestoreMessageDataSource @Inject constructor(
             .reversed() // newest-first from the query, so reverse for display
     }
 
+    /**
+     * Soft-deletes your own message. One transaction: the message is cleared
+     * and, when it is the conversation's last message, the summary is marked
+     * deleted in the same commit (the security rules require both together).
+     * Deleting twice is a no-op. Needs a connection.
+     */
+    suspend fun deleteMessage(
+        conversationId: String,
+        messageId: String,
+        uid: String
+    ) {
+        require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
+        require(messageId.isNotBlank() && '/' !in messageId) { "Message ID is not valid." }
+        require(uid.isNotBlank()) { "User ID cannot be empty." }
+
+        val conversationRef = conversationsCollection.document(conversationId)
+        val messageRef = conversationRef.collection(MESSAGES).document(messageId)
+
+        firestore.runTransaction { transaction ->
+            // All reads before writes.
+            val conversation = transaction.get(conversationRef)
+            val message = transaction.get(messageRef)
+
+            check(conversation.exists()) { "Conversation does not exist." }
+            check(message.exists()) { "Message not found." }
+            check(message.getString("senderId") == uid) {
+                "You can only delete your own messages."
+            }
+
+            if (message.getBoolean("deleted") == true) {
+                return@runTransaction Unit
+            }
+
+            transaction.update(
+                messageRef,
+                mapOf(
+                    "deleted" to true,
+                    "deletedAt" to FieldValue.serverTimestamp(),
+                    "text" to ""
+                )
+            )
+
+            if (conversation.getString("lastMessage.messageId") == messageId) {
+                transaction.update(
+                    conversationRef,
+                    FieldPath.of("lastMessage", "deleted"), true,
+                    FieldPath.of("lastMessage", "text"), ""
+                )
+            }
+
+            Unit
+        }.await()
+    }
+
     private companion object {
         const val TAG = "QEVIN_MESSAGES"
         const val MESSAGES = "messages"

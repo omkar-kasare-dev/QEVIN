@@ -43,9 +43,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.UUID
+
 import javax.inject.Inject
-import com.example.qevin.data.outbox.OutboxScheduler
+import com.google.firebase.firestore.FirebaseFirestoreException
 
 import com.example.qevin.domain.model.OutboxMessage
 import com.example.qevin.domain.model.OutboxStatus
@@ -87,7 +87,10 @@ data class MessageUiModel(
     // Shown above received messages in groups. Null everywhere else.
     val senderName: String? = null,
     // Meaningful for messages you sent.
-    val status: MessageStatus = MessageStatus.SENT
+    val status: MessageStatus = MessageStatus.SENT,
+    val isDeleted: Boolean = false,
+    // Your own confirmed, not-yet-deleted messages.
+    val canDelete: Boolean = false
 )
 
 /** One row of the chat list: a day header or a message bubble. */
@@ -279,6 +282,31 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch { outboxRepository.discard(localId) }
     }
 
+    /** Deletes one of your own confirmed messages for everyone. */
+    fun deleteMessage(messageId: String) {
+        viewModelScope.launch {
+            val uid = authRepository.currentUser.first()?.id
+            if (uid == null) {
+                _errors.tryEmit("You are signed out.")
+                return@launch
+            }
+
+            messageRepository.deleteMessage(conversationId, messageId, uid)
+                .onFailure { error ->
+                    Log.w(TAG, "Delete failed", error)
+                    _errors.tryEmit(
+                        when ((error as? FirebaseFirestoreException)?.code) {
+                            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                                "You need a connection to delete a message."
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                                "You can't delete this message."
+                            else -> "Couldn't delete the message."
+                        }
+                    )
+                }
+        }
+    }
+
     // --------------------------------------------------
     // MESSAGES
     // --------------------------------------------------
@@ -438,6 +466,21 @@ class ConversationViewModel @Inject constructor(
         names: Map<String, String>,
         conversation: Conversation?
     ): MessageUiModel? {
+        val isMine = message.senderId == uid
+        val senderName = if (isGroup && !isMine) names[message.senderId] else null
+
+        if (message.isDeleted) {
+            return MessageUiModel(
+                id = message.id,
+                text = DELETED_TEXT,
+                timeLabel = message.sentAt?.let(::formatTime).orEmpty(),
+                isSent = isMine,
+                senderName = senderName,
+                status = MessageStatus.SENT,
+                isDeleted = true
+            )
+        }
+
         val body = when (message.type) {
             MessageType.TEXT -> message.text.trim().ifEmpty { return null }
             MessageType.IMAGE -> "📷 Photo"
@@ -445,15 +488,17 @@ class ConversationViewModel @Inject constructor(
             MessageType.UNKNOWN -> "Message unavailable"
         }
 
-        val isMine = message.senderId == uid
+        val status = if (isMine) statusOf(message, uid, conversation) else MessageStatus.SENT
 
         return MessageUiModel(
             id = message.id,
             text = body,
             timeLabel = message.sentAt?.let(::formatTime).orEmpty(),
             isSent = isMine,
-            senderName = if (isGroup && !isMine) names[message.senderId] else null,
-            status = if (isMine) statusOf(message, uid, conversation) else MessageStatus.SENT
+            senderName = senderName,
+            status = status,
+            canDelete = isMine && !message.isPending &&
+                    (status == MessageStatus.SENT || status == MessageStatus.READ)
         )
     }
 
@@ -674,5 +719,6 @@ class ConversationViewModel @Inject constructor(
         const val SENT_VISIBLE_MS = 60_000L
         const val MAX_MESSAGE_LENGTH = 4_000
         const val UNKNOWN_NAME = "Unknown user"
+        const val DELETED_TEXT = "This message was deleted"
     }
 }

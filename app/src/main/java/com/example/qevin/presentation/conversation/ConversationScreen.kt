@@ -78,6 +78,12 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontStyle
+
 @Composable
 fun ConversationScreen(
     conversationId: String,
@@ -106,6 +112,34 @@ fun ConversationScreen(
     var messageText by remember(conversationId) {
         mutableStateOf("")
     }
+//------------------------------
+    var pendingDeleteId by remember(conversationId) { mutableStateOf<String?>(null) }
+
+    pendingDeleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            containerColor = QevinColors.ElevatedSurface,
+            titleContentColor = QevinColors.TextPrimary,
+            textContentColor = QevinColors.TextSecondary,
+            title = { Text("Delete message?") },
+            text = { Text("This removes the message for everyone in this chat.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteMessage(id)
+                        pendingDeleteId = null
+                    }
+                ) { Text("Delete", color = QevinColors.Lavender) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }) {
+                    Text("Cancel", color = QevinColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    //-----------------------------------
 
     val listState = rememberLazyListState()
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -219,7 +253,8 @@ fun ConversationScreen(
                             is ChatItem.Bubble -> ChatMessageBubble(
                                 message = item.message,
                                 onRetry = viewModel::retry,
-                                onDiscard = viewModel::discard
+                                onDiscard = viewModel::discard,
+                                onLongPress = { pendingDeleteId = item.message.id }
                             )
                         }
                     }
@@ -437,10 +472,12 @@ private fun ChatHeader(
 //------------------
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ChatMessageBubble(
     message: MessageUiModel,
     onRetry: (String) -> Unit,
-    onDiscard: (String) -> Unit
+    onDiscard: (String) -> Unit,
+    onLongPress: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -474,6 +511,16 @@ private fun ChatMessageBubble(
                         )
                     }
                 )
+                .then(
+                    if (message.canDelete) {
+                        Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClick = onLongPress
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(horizontal = 11.dp, vertical = 8.dp)
         ) {
             // Group chats: who sent this received message.
@@ -492,9 +539,10 @@ private fun ChatMessageBubble(
 
             Text(
                 text = message.text,
-                color = Color.White,
+                color = Color.White.copy(alpha = if (message.isDeleted) 0.65f else 1f),
                 fontSize = 13.sp,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                fontStyle = if (message.isDeleted) FontStyle.Italic else FontStyle.Normal
             )
 
             Spacer(modifier = Modifier.height(3.dp))
@@ -509,7 +557,7 @@ private fun ChatMessageBubble(
                     fontSize = 9.sp
                 )
 
-                if (message.isSent) {
+                if (message.isSent && !message.isDeleted){
                     Spacer(modifier = Modifier.width(4.dp))
 
                     when (message.status) {

@@ -57,4 +57,16 @@ interface MessageRepository {
         beforeMessageId: String,
         pageSize: Int
     ): Result<List<Message>>
+
+
+    /**
+     * Deletes your own message for everyone (the document stays, its text is
+     * cleared). Needs a connection. If it was the conversation's last
+     * message, the conversation summary is updated in the same commit.
+     */
+    suspend fun deleteMessage(
+        conversationId: String,
+        messageId: String,
+        uid: String
+    ): Result<Unit>
 }

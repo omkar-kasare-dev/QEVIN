@@ -56,6 +56,18 @@ class MessageRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun deleteMessage(
+        conversationId: String,
+        messageId: String,
+        uid: String
+    ): Result<Unit> = safeResult {
+        dataSource.deleteMessage(
+            conversationId = conversationId,
+            messageId = messageId,
+            uid = uid
+        )
+    }
+
     private suspend fun <T> safeResult(block: suspend () -> T): Result<T> {
         return try {
             Result.success(block())

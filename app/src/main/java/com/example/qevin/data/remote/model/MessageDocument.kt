@@ -20,7 +20,11 @@ data class MessageDocument(
 
     var sentAt: Date? = null,
 
-    var status: String = ""
+    var status: String = "",
+
+    var deleted: Boolean = false,
+
+    var deletedAt: Date? = null
 
 ) {
 
@@ -34,7 +38,8 @@ data class MessageDocument(
             text = text,
             type = MessageType.fromValue(type),
             sentAt = sentAt?.time,
-            isPending = isPending
+            isPending = isPending,
+            isDeleted = deleted
         )
     }
 
