@@ -96,6 +96,7 @@ fun ConversationScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val items by viewModel.messages.collectAsStateWithLifecycle()
     val olderState by viewModel.olderState.collectAsStateWithLifecycle()
+    val typingLabel by viewModel.typingLabel.collectAsStateWithLifecycle()
 
     // Real conversations use the loaded title. Sample IDs ("rahul", ...) fall
     // back to the old lookup. While loading, show nothing rather than flicker.
@@ -208,7 +209,7 @@ fun ConversationScreen(
                     photoUrl = uiState.photoUrl,
                     isGroup = uiState.isGroup,
                     isOnline = uiState.isOnline,
-                    statusLabel = uiState.statusLabel,
+                    statusLabel = typingLabel ?: uiState.statusLabel,
                     onBackClick = onBackClick,
                     onVoiceCallClick = onVoiceCallClick,
                     onVideoCallClick = onVideoCallClick,
@@ -218,7 +219,12 @@ fun ConversationScreen(
             bottomBar = {
                 MessageComposer(
                     value = messageText,
-                    onValueChange = { if (it.length <= 4000) messageText = it },
+                    onValueChange = {
+                        if (it.length <= 4000) {
+                            messageText = it
+                            viewModel.onTextChanged(it)
+                        }
+                    },
                     onSendClick = {
                         val trimmedMessage = messageText.trim()
                         if (trimmedMessage.isNotEmpty()) {

@@ -51,6 +51,11 @@ import com.example.qevin.domain.model.OutboxMessage
 import com.example.qevin.domain.model.OutboxStatus
 import com.example.qevin.domain.repository.OutboxRepository
 
+import android.os.SystemClock
+import com.example.qevin.domain.repository.TypingRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+
 /**
  * What the conversation header needs. [title] is null while it is still
  * loading, or when the ID is a local sample (not a real conversation); the
@@ -127,7 +132,8 @@ class ConversationViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
     private val presenceRepository: PresenceRepository,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val typingRepository: TypingRepository
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -230,6 +236,94 @@ class ConversationViewModel @Inject constructor(
         )
 
     // --------------------------------------------------
+    // TYPING
+    // --------------------------------------------------
+
+    // Set while the typing listener below is active (the screen is visible).
+    private var myUid: String? = null
+    private var typingActive = false
+    private var lastTypingSentAt = 0L
+    private var typingStopJob: Job? = null
+
+    private val typingUids: Flow<Set<String>> = authRepository.currentUser
+        .distinctUntilChangedBy { it?.id }
+        .flatMapLatest { user ->
+            myUid = user?.id
+            if (user == null || conversationId.isBlank()) {
+                flowOf(emptySet())
+            } else {
+                typingRepository.observeTyping(conversationId, user.id)
+            }
+        }
+
+    /** "typing…", "Priya is typing…", "3 people are typing…", or null. */
+    val typingLabel: StateFlow<String?> = combine(
+        typingUids, senderNames, isGroupChat
+    ) { uids, names, isGroup ->
+        when {
+            uids.isEmpty() -> null
+            !isGroup -> "typing…"
+            uids.size == 1 -> {
+                val name = names[uids.first()]
+                    ?.substringBefore(' ')
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Someone"
+                "$name is typing…"
+            }
+            else -> "${uids.size} people are typing…"
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = null
+    )
+
+    /** Call on every change of the message box. */
+    fun onTextChanged(text: String) {
+        val uid = myUid ?: return
+
+        // Same rule as sending: a valid direct chat or an existing conversation.
+        val allowed = ConversationIds.otherParticipant(conversationId, uid) != null ||
+                conversationExists.value
+        if (!allowed) return
+
+        if (text.isBlank()) {
+            stopTyping()
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (!typingActive || now - lastTypingSentAt >= TYPING_REFRESH_MS) {
+            typingRepository.setTyping(conversationId, uid, true)
+            typingActive = true
+            lastTypingSentAt = now
+        }
+
+        typingStopJob?.cancel()
+        typingStopJob = viewModelScope.launch {
+            delay(TYPING_IDLE_MS)
+            stopTyping()
+        }
+    }
+
+    /** Clears your typing flag. Safe to call repeatedly. */
+    fun stopTyping() {
+        typingStopJob?.cancel()
+        typingStopJob = null
+
+        val uid = myUid ?: return
+        if (!typingActive) return
+
+        typingActive = false
+        typingRepository.setTyping(conversationId, uid, false)
+    }
+
+    override fun onCleared() {
+        stopTyping()
+        super.onCleared()
+    }
+
+    // --------------------------------------------------
     // SENDING
     // --------------------------------------------------
 
@@ -240,6 +334,7 @@ class ConversationViewModel @Inject constructor(
     fun sendMessage(text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
+        stopTyping()
 
         viewModelScope.launch {
             val uid = authRepository.currentUser.first()?.id
@@ -720,5 +815,7 @@ class ConversationViewModel @Inject constructor(
         const val MAX_MESSAGE_LENGTH = 4_000
         const val UNKNOWN_NAME = "Unknown user"
         const val DELETED_TEXT = "This message was deleted"
+        const val TYPING_REFRESH_MS = 3_000L
+        const val TYPING_IDLE_MS = 4_000L
     }
 }
