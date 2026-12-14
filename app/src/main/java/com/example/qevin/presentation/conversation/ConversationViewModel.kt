@@ -55,6 +55,7 @@ import android.os.SystemClock
 import com.example.qevin.domain.repository.TypingRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import com.example.qevin.domain.repository.HiddenMessageRepository
 
 /**
  * What the conversation header needs. [title] is null while it is still
@@ -95,7 +96,9 @@ data class MessageUiModel(
     val status: MessageStatus = MessageStatus.SENT,
     val isDeleted: Boolean = false,
     // Your own confirmed, not-yet-deleted messages.
-    val canDelete: Boolean = false
+    val canDelete: Boolean = false,
+    // Any confirmed message can be removed from your own view.
+    val canHideForMe: Boolean = false
 )
 
 /** One row of the chat list: a day header or a message bubble. */
@@ -133,7 +136,8 @@ class ConversationViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val presenceRepository: PresenceRepository,
     private val outboxRepository: OutboxRepository,
-    private val typingRepository: TypingRepository
+    private val typingRepository: TypingRepository,
+    private val hiddenMessageRepository: HiddenMessageRepository
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -402,6 +406,23 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    /** Removes a message from your own view only. Nothing changes for others. */
+    fun hideMessage(messageId: String) {
+        viewModelScope.launch {
+            val uid = authRepository.currentUser.first()?.id
+            if (uid == null) {
+                _errors.tryEmit("You are signed out.")
+                return@launch
+            }
+
+            hiddenMessageRepository.hide(uid, conversationId, messageId)
+                .onFailure { error ->
+                    Log.w(TAG, "Hide failed", error)
+                    _errors.tryEmit("Couldn't remove the message.")
+                }
+        }
+    }
+
     // --------------------------------------------------
     // MESSAGES
     // --------------------------------------------------
@@ -468,12 +489,17 @@ class ConversationViewModel @Inject constructor(
                     senderNames,
                     isGroupChat,
                     currentConversation,
-                    outboxRepository.observe(conversationId, uid)
-                ) { list, names, isGroup, conversation, pending ->
+                    combine(
+                        outboxRepository.observe(conversationId, uid),
+                        hiddenMessageRepository.observeHidden(uid, conversationId)
+                    ) { pending, hidden -> pending to hidden }
+                ) { list, names, isGroup, conversation, pendingAndHidden ->
+                    val (pending, hidden) = pendingAndHidden
                     val serverIds = list.mapTo(HashSet()) { it.id }
                     val now = System.currentTimeMillis()
 
                     val confirmed: List<Pair<Long?, MessageUiModel>> = list.mapNotNull { message ->
+                        if (message.id in hidden) return@mapNotNull null
                         toUiModel(message, uid, isGroup, names, conversation)
                             ?.let { model -> message.sentAt to model }
                     }
@@ -483,6 +509,7 @@ class ConversationViewModel @Inject constructor(
                     val outgoing: List<Pair<Long?, MessageUiModel>> = pending
                         .filterNot { entry ->
                             entry.localId in serverIds ||
+                                    entry.localId in hidden ||
                                     (entry.status == OutboxStatus.SENT &&
                                             now - (entry.sentAt ?: entry.createdAt) > SENT_VISIBLE_MS)
                         }
@@ -572,7 +599,8 @@ class ConversationViewModel @Inject constructor(
                 isSent = isMine,
                 senderName = senderName,
                 status = MessageStatus.SENT,
-                isDeleted = true
+                isDeleted = true,
+                canHideForMe = true
             )
         }
 
@@ -593,7 +621,8 @@ class ConversationViewModel @Inject constructor(
             senderName = senderName,
             status = status,
             canDelete = isMine && !message.isPending &&
-                    (status == MessageStatus.SENT || status == MessageStatus.READ)
+                    (status == MessageStatus.SENT || status == MessageStatus.READ),
+            canHideForMe = !message.isPending
         )
     }
 

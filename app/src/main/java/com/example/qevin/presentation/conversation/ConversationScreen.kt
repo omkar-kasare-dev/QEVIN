@@ -114,29 +114,39 @@ fun ConversationScreen(
         mutableStateOf("")
     }
 //------------------------------
-    var pendingDeleteId by remember(conversationId) { mutableStateOf<String?>(null) }
+    var actionTarget by remember(conversationId) { mutableStateOf<MessageUiModel?>(null) }
 
-    pendingDeleteId?.let { id ->
+    actionTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteId = null },
+            onDismissRequest = { actionTarget = null },
             containerColor = QevinColors.ElevatedSurface,
             titleContentColor = QevinColors.TextPrimary,
             textContentColor = QevinColors.TextSecondary,
             title = { Text("Delete message?") },
-            text = { Text("This removes the message for everyone in this chat.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMessage(id)
-                        pendingDeleteId = null
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            viewModel.hideMessage(target.id)
+                            actionTarget = null
+                        }
+                    ) { Text("Delete for me", color = QevinColors.Lavender) }
+
+                    if (target.canDelete) {
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteMessage(target.id)
+                                actionTarget = null
+                            }
+                        ) { Text("Delete for everyone", color = QevinColors.Lavender) }
                     }
-                ) { Text("Delete", color = QevinColors.Lavender) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteId = null }) {
-                    Text("Cancel", color = QevinColors.TextSecondary)
+
+                    TextButton(onClick = { actionTarget = null }) {
+                        Text("Cancel", color = QevinColors.TextSecondary)
+                    }
                 }
-            }
+            },
+            confirmButton = {}
         )
     }
 
@@ -260,7 +270,7 @@ fun ConversationScreen(
                                 message = item.message,
                                 onRetry = viewModel::retry,
                                 onDiscard = viewModel::discard,
-                                onLongPress = { pendingDeleteId = item.message.id }
+                                onLongPress = { actionTarget = item.message }
                             )
                         }
                     }
@@ -518,7 +528,7 @@ private fun ChatMessageBubble(
                     }
                 )
                 .then(
-                    if (message.canDelete) {
+                    if (message.canDelete || message.canHideForMe) {
                         Modifier.combinedClickable(
                             onClick = {},
                             onLongClick = onLongPress

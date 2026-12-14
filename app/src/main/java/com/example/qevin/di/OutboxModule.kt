@@ -2,6 +2,7 @@ package com.example.qevin.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.qevin.data.outbox.HiddenMessageDao
 import com.example.qevin.data.outbox.OutboxDao
 import com.example.qevin.data.outbox.OutboxDatabase
 import com.example.qevin.data.outbox.OutboxMigrations
@@ -28,4 +29,8 @@ object OutboxModule {
     @Provides
     fun provideOutboxDao(database: OutboxDatabase): OutboxDao =
         database.outboxDao()
+
+    @Provides
+    fun provideHiddenMessageDao(database: OutboxDatabase): HiddenMessageDao =
+        database.hiddenMessageDao()
 }
