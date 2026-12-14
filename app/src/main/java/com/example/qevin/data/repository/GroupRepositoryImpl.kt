@@ -42,6 +42,13 @@ class GroupRepositoryImpl @Inject constructor(
     ): Result<Unit> =
         safeResult { dataSource.removeMember(conversationId, memberUid) }
 
+
+    override suspend fun addMembers(
+        conversationId: String,
+        memberUids: Collection<String>
+    ): Result<Unit> =
+        safeResult { dataSource.addMembers(conversationId, memberUids) }
+
     private suspend fun <T> safeResult(block: suspend () -> T): Result<T> =
         try {
             Result.success(block())

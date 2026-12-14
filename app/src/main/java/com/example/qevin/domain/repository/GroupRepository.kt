@@ -40,4 +40,10 @@ interface GroupRepository {
     suspend fun removeMember(
         conversationId: String, memberUid: String
     ): Result<Unit>
+
+    /** Adds people to the group. Admin only. Fails when offline. */
+    suspend fun addMembers(
+        conversationId: String,
+        memberUids: Collection<String>
+    ): Result<Unit>
 }

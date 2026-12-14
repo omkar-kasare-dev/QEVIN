@@ -161,6 +161,46 @@ class FirestoreGroupDataSource @Inject constructor(
         }.await()
     }
 
+    /**
+     * Adds people who are not in the group yet, each with an unread count of 0.
+     * The rules allow admins only. People already in the group are skipped.
+     */
+    suspend fun addMembers(conversationId: String, memberUids: Collection<String>) {
+        require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
+
+        val wanted = memberUids.filter { it.isNotBlank() }.distinct()
+        require(wanted.isNotEmpty()) { "Pick at least one person." }
+
+        val reference = conversationsCollection.document(conversationId)
+
+        firestore.runTransaction { transaction ->
+            val snapshot = transaction.get(reference)
+            check(snapshot.exists()) { "Group does not exist." }
+
+            val current = stringList(snapshot.get(ConversationDocument.FIELD_PARTICIPANTS))
+            val fresh = wanted.filter { it !in current }
+            if (fresh.isEmpty()) return@runTransaction Unit
+
+            check(current.size + fresh.size <= GroupLimits.MAX_PARTICIPANTS) {
+                "A group can have at most ${GroupLimits.MAX_PARTICIPANTS} people."
+            }
+
+            val extra = mutableListOf<Any>()
+            fresh.forEach { uid ->
+                extra += FieldPath.of(FIELD_UNREAD_COUNTS, uid)
+                extra += 0L
+            }
+
+            transaction.update(
+                reference,
+                ConversationDocument.FIELD_PARTICIPANTS,
+                FieldValue.arrayUnion(*fresh.toTypedArray()),
+                *extra.toTypedArray()
+            )
+            Unit
+        }.await()
+    }
+
     // The stored list, or for older groups the creator. Matches the rules.
     private fun effectiveAdmins(snapshot: DocumentSnapshot): List<String> {
         val stored = stringList(snapshot.get(FIELD_ADMINS))

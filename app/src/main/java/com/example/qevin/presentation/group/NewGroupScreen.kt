@@ -273,7 +273,7 @@ fun NewGroupScreen(
 }
 
 @Composable
-private fun InputBox(
+internal fun InputBox(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -337,7 +337,7 @@ private fun InputBox(
 }
 
 @Composable
-private fun SelectedChip(
+internal fun SelectedChip(
     member: GroupMemberUi,
     onRemove: () -> Unit
 ) {
@@ -370,7 +370,7 @@ private fun SelectedChip(
 private val IntrinsicWidthLimit = 90.dp
 
 @Composable
-private fun MemberRow(
+internal fun MemberRow(
     member: GroupMemberUi,
     isSelected: Boolean,
     onClick: () -> Unit
@@ -464,7 +464,7 @@ private fun MemberRow(
 }
 
 @Composable
-private fun InfoState(
+internal fun InfoState(
     icon: ImageVector,
     title: String,
     subtitle: String

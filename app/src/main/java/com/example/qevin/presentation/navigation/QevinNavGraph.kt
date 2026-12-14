@@ -25,6 +25,7 @@ import com.example.qevin.feature.auth.register.RegisterViewModel
 import com.example.qevin.presentation.calls.CallsScreen
 import com.example.qevin.presentation.conversation.ConversationScreen
 import com.example.qevin.presentation.conversation.NewConversationScreen
+import com.example.qevin.presentation.group.AddMembersScreen
 import com.example.qevin.presentation.group.GroupInfoScreen
 import com.example.qevin.presentation.group.NewGroupScreen
 import com.example.qevin.presentation.home.QEVINHomeScreen
@@ -340,7 +341,11 @@ fun QevinNavGraph(
                     type = NavType.StringType
                 }
             )
-        ) {
+        ) { backStackEntry ->
+            val groupId = backStackEntry.arguments
+                ?.getString("conversationId")
+                .orEmpty()
+
             GroupInfoScreen(
                 onBackClick = {
                     navController.popBackStack()
@@ -348,6 +353,28 @@ fun QevinNavGraph(
                 onLeft = {
                     // Back to Home, dropping the group chat and its info screen.
                     navController.popBackStack(AppRoute.Home, inclusive = false)
+                },
+                onAddMembersClick = {
+                    navController.navigate(AppRoute.addMembers(groupId))
+                }
+            )
+        }
+
+        // 9c. Add members
+        composable(
+            route = AppRoute.AddMembers,
+            arguments = listOf(
+                navArgument("conversationId") {
+                    type = NavType.StringType
+                }
+            )
+        ) {
+            AddMembersScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onAdded = {
+                    navController.popBackStack()
                 }
             )
         }

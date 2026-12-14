@@ -23,6 +23,11 @@ object AppRoute {
     const val GroupInfo = "group_info/{conversationId}"
     fun groupInfo(conversationId: String) = "group_info/$conversationId"
 
+    // Add members
+    const val AddMembers = "add_members/{conversationId}"
+    fun addMembers(conversationId: String) =
+        "add_members/${android.net.Uri.encode(conversationId)}"
+
     // Individual screens
     const val Conversation = "conversation/{conversationId}"
     const val Profile = "profile"

@@ -64,11 +64,13 @@ import com.example.qevin.domain.repository.GroupLimits
 import com.example.qevin.presentation.home.LoadingState
 import com.example.qevin.presentation.home.avatarColorFor
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.PersonAdd
 
 @Composable
 fun GroupInfoScreen(
     onBackClick: () -> Unit = {},
     onLeft: () -> Unit = {},
+    onAddMembersClick: () -> Unit = {},
     viewModel: GroupInfoViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -157,6 +159,31 @@ fun GroupInfoScreen(
                                 canRename = uiState.canRename,
                                 onRenameClick = { showRename = true }
                             )
+                        }
+                        if (uiState.canManage && uiState.memberCount < GroupLimits.MAX_PARTICIPANTS) {
+                            item(key = "add_members") {
+                                OutlinedButton(
+                                    onClick = onAddMembersClick,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .height(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = QevinColors.Lavender,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Add members",
+                                        color = QevinColors.Lavender,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
 
                         item(key = "members_title") {
