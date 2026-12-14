@@ -151,7 +151,7 @@ class ConversationViewModel @Inject constructor(
 
     // After a failed mark-as-read, stop retrying automatically. A rejected
     // write reverts the local count, which would otherwise trigger a retry loop.
-    private var markReadFailed = false
+    private var markReadFailedAt = 0L
 
     // True once the conversation document exists. The security rules deny
     // reading messages of a missing conversation, so the message listener
@@ -515,7 +515,11 @@ class ConversationViewModel @Inject constructor(
                         }
                         .map { entry -> entry.createdAt to entry.toUiModel() }
 
-                    buildItems(confirmed + outgoing)
+                    // Stable sort: equal times keep their order. Messages with
+                    // no time yet (server timestamp pending) stay last.
+                    buildItems(
+                        (confirmed + outgoing).sortedBy { it.first ?: Long.MAX_VALUE }
+                    )
                 }.catch { error ->
                     Log.w(TAG, "Message listener failed", error)
                     emit(emptyList())
@@ -814,18 +818,23 @@ class ConversationViewModel @Inject constructor(
      * The same write records readAt, which drives the read receipts.
      */
     private fun markReadIfNeeded(uid: String, conversation: Conversation?) {
-        if (conversation == null || markReadFailed) return
+        if (conversation == null || isMarkReadPaused()) return
         if (uid !in conversation.participantIds) return
         if (conversation.unreadCountFor(uid) <= 0) return
 
         viewModelScope.launch {
             messageRepository.markConversationRead(conversationId, uid)
+                .onSuccess { markReadFailedAt = 0L }
                 .onFailure { error ->
                     Log.w(TAG, "Mark-as-read failed", error)
-                    markReadFailed = true
+                    markReadFailedAt = SystemClock.elapsedRealtime()
                 }
         }
     }
+
+    private fun isMarkReadPaused(): Boolean =
+        markReadFailedAt != 0L &&
+                SystemClock.elapsedRealtime() - markReadFailedAt < MARK_READ_RETRY_MS
 
     private fun isRemote(url: String) =
         url.startsWith("http://") || url.startsWith("https://")
@@ -846,5 +855,6 @@ class ConversationViewModel @Inject constructor(
         const val DELETED_TEXT = "This message was deleted"
         const val TYPING_REFRESH_MS = 3_000L
         const val TYPING_IDLE_MS = 4_000L
+        const val MARK_READ_RETRY_MS = 30_000L
     }
 }

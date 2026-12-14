@@ -1,5 +1,9 @@
 package com.example.qevin.presentation.conversation
 
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -199,6 +203,19 @@ fun ConversationScreen(
             .collect { viewModel.loadOlder() }
     }
 
+    val scope = rememberCoroutineScope()
+
+    // True when you have scrolled well away from the newest message.
+    val showJumpToLatest by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index
+            didInitialScroll &&
+                    lastVisible != null &&
+                    lastVisible < info.totalItemsCount - 3
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -291,6 +308,28 @@ fun ConversationScreen(
                     )
 
                     else -> Unit
+                }
+
+                if (showJumpToLatest && items.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 12.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(QevinColors.ElevatedSurface.copy(alpha = 0.95f))
+                            .clickable {
+                                scope.launch { listState.animateScrollToItem(items.lastIndex) }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Jump to latest message",
+                            tint = QevinColors.Lavender,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
                 if (items.isEmpty() && !uiState.isLoading) {
