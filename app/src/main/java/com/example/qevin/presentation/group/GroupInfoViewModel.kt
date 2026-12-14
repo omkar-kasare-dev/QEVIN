@@ -34,7 +34,8 @@ data class GroupMemberRowUi(
     val username: String?,
     val photoUrl: String?,
     val isYou: Boolean,
-    val isCreator: Boolean
+    val isCreator: Boolean,
+    val isAdmin: Boolean
 )
 
 data class GroupInfoUiState(
@@ -45,6 +46,8 @@ data class GroupInfoUiState(
     val memberCount: Int = 0,
     val members: List<GroupMemberRowUi> = emptyList(),
     val canRename: Boolean = false,
+    // You are an admin: you can promote and remove members.
+    val canManage: Boolean = false,
     val isBusy: Boolean = false
 )
 
@@ -185,6 +188,38 @@ class GroupInfoViewModel @Inject constructor(
         }
     }
 
+    fun makeAdmin(memberUid: String) {
+        if (busy.value) return
+        busy.value = true
+
+        viewModelScope.launch {
+            groupRepository.makeAdmin(conversationId, memberUid)
+                .onFailure { error ->
+                    Log.e(TAG, "Make admin failed", error)
+                    _events.tryEmit(
+                        GroupInfoEvent.Error("Couldn't make this person an admin. Check your connection.")
+                    )
+                }
+            busy.value = false
+        }
+    }
+
+    fun removeMember(memberUid: String) {
+        if (busy.value) return
+        busy.value = true
+
+        viewModelScope.launch {
+            groupRepository.removeMember(conversationId, memberUid)
+                .onFailure { error ->
+                    Log.e(TAG, "Remove member failed", error)
+                    _events.tryEmit(
+                        GroupInfoEvent.Error("Couldn't remove this person. Check your connection.")
+                    )
+                }
+            busy.value = false
+        }
+    }
+
     private fun build(
         uid: String?,
         group: Conversation?,
@@ -216,7 +251,8 @@ class GroupInfoViewModel @Inject constructor(
                     username = profile?.username?.takeIf { it.isNotBlank() },
                     photoUrl = profile?.photoUrl,
                     isYou = memberUid == uid,
-                    isCreator = memberUid == group.createdBy
+                    isCreator = memberUid == group.createdBy,
+                    isAdmin = group.isAdmin(memberUid)
                 )
             }
             .sortedWith(
@@ -230,7 +266,8 @@ class GroupInfoViewModel @Inject constructor(
             name = group.name ?: "Group",
             memberCount = group.participantIds.size,
             members = members,
-            canRename = group.createdBy == uid,
+            canRename = group.isAdmin(uid),
+            canManage = group.isAdmin(uid),
             isBusy = isBusy
         )
     }

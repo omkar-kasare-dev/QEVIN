@@ -27,7 +27,9 @@ data class Conversation(
     // Groups created in the app only. Null for seeded or older groups.
     val createdBy: String? = null,
     // uid -> when that person last opened the conversation. Missing = never recorded.
-    val readAt: Map<String, Long> = emptyMap()
+    val readAt: Map<String, Long> = emptyMap(),
+    // Group admins. Empty for older groups, where the creator is the admin.
+    val admins: List<String> = emptyList()
 ) {
 
     val lastActivityAt: Long
@@ -37,4 +39,7 @@ data class Conversation(
 
     fun otherParticipantIds(currentUid: String): List<String> =
         participantIds.filter { it != currentUid }
+
+    fun isAdmin(uid: String): Boolean =
+        if (admins.isNotEmpty()) uid in admins else createdBy != null && createdBy == uid
 }

@@ -30,4 +30,14 @@ interface GroupRepository {
         conversationId: String,
         uid: String
     ): Result<Unit>
+
+    /** Lets an existing member administer the group. Admin only. */
+    suspend fun makeAdmin(
+        conversationId: String, memberUid: String
+    ): Result<Unit>
+
+    /** Removes a non-admin member. Admin only. Fails when offline. */
+    suspend fun removeMember(
+        conversationId: String, memberUid: String
+    ): Result<Unit>
 }

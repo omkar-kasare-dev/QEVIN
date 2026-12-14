@@ -63,6 +63,7 @@ import com.example.qevin.core.designsystem.color.QevinColors
 import com.example.qevin.domain.repository.GroupLimits
 import com.example.qevin.presentation.home.LoadingState
 import com.example.qevin.presentation.home.avatarColorFor
+import androidx.compose.foundation.clickable
 
 @Composable
 fun GroupInfoScreen(
@@ -75,6 +76,7 @@ fun GroupInfoScreen(
 
     var showRename by remember { mutableStateOf(false) }
     var showLeave by remember { mutableStateOf(false) }
+    var memberAction by remember { mutableStateOf<GroupMemberRowUi?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -168,7 +170,14 @@ fun GroupInfoScreen(
                         }
 
                         items(items = uiState.members, key = { it.uid }) { member ->
-                            MemberRow(member = member)
+                            MemberRow(
+                                member = member,
+                                onClick = if (uiState.canManage && !member.isYou) {
+                                    { memberAction = member }
+                                } else {
+                                    null
+                                }
+                            )
                         }
 
                         item(key = "leave") {
@@ -203,6 +212,7 @@ fun GroupInfoScreen(
                                 }
                             }
                         }
+
                     }
                 }
             }
@@ -242,6 +252,40 @@ fun GroupInfoScreen(
             dismissButton = {
                 TextButton(onClick = { showLeave = false }) {
                     Text("Cancel", color = QevinColors.Lavender)
+                }
+            }
+        )
+    }
+
+    memberAction?.let { target ->
+        AlertDialog(
+            onDismissRequest = { memberAction = null },
+            containerColor = QevinColors.ElevatedSurface,
+            title = { Text(target.name, color = QevinColors.TextPrimary) },
+            text = {
+                Column {
+                    if (target.isAdmin) {
+                        Text(
+                            "Admins can't be removed. They can leave the group themselves.",
+                            color = QevinColors.TextSecondary
+                        )
+                    } else {
+                        TextButton(onClick = {
+                            viewModel.makeAdmin(target.uid)
+                            memberAction = null
+                        }) { Text("Make admin", color = QevinColors.Lavender) }
+
+                        TextButton(onClick = {
+                            viewModel.removeMember(target.uid)
+                            memberAction = null
+                        }) { Text("Remove from group", color = QevinColors.Error) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { memberAction = null }) {
+                    Text("Cancel", color = QevinColors.TextSecondary)
                 }
             }
         )
@@ -317,14 +361,24 @@ private fun GroupHeader(
 }
 
 @Composable
-private fun MemberRow(member: GroupMemberRowUi) {
+private fun MemberRow(
+    member: GroupMemberRowUi,
+    onClick: (() -> Unit)? = null) {
     val baseColor = avatarColorFor(member.uid)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
             .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
@@ -377,10 +431,10 @@ private fun MemberRow(member: GroupMemberRowUi) {
             }
         }
 
-        if (member.isCreator) {
+        if (member.isCreator || member.isAdmin) {
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Creator",
+                text = if (member.isCreator) "Creator" else "Admin",
                 color = QevinColors.Lavender,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium

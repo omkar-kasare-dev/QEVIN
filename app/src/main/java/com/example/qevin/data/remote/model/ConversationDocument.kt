@@ -24,6 +24,8 @@ data class ConversationDocument(
 
     var createdBy: String? = null,
 
+    var admins: List<String> = emptyList(),
+
     var lastMessage: LastMessageDocument? = null,
 
     var unreadCounts: Map<String, Long> = emptyMap(),
@@ -68,7 +70,8 @@ data class ConversationDocument(
             createdAt = createdAt?.time,
             updatedAt = updatedAt?.time,
             createdBy = createdBy?.takeIf { it.isNotBlank() },
-            readAt = readTimes
+            readAt = readTimes,
+            admins = admins.filter { it.isNotBlank() }.distinct()
         )
     }
 
