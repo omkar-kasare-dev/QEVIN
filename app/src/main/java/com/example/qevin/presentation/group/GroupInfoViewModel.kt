@@ -189,11 +189,12 @@ class GroupInfoViewModel @Inject constructor(
     }
 
     fun makeAdmin(memberUid: String) {
+        val uid = myUid.value ?: return
         if (busy.value) return
         busy.value = true
 
         viewModelScope.launch {
-            groupRepository.makeAdmin(conversationId, memberUid)
+            groupRepository.makeAdmin(conversationId, memberUid, uid)
                 .onFailure { error ->
                     Log.e(TAG, "Make admin failed", error)
                     _events.tryEmit(
@@ -205,11 +206,12 @@ class GroupInfoViewModel @Inject constructor(
     }
 
     fun removeMember(memberUid: String) {
+        val uid = myUid.value ?: return
         if (busy.value) return
         busy.value = true
 
         viewModelScope.launch {
-            groupRepository.removeMember(conversationId, memberUid)
+            groupRepository.removeMember(conversationId, memberUid, uid)
                 .onFailure { error ->
                     Log.e(TAG, "Remove member failed", error)
                     _events.tryEmit(

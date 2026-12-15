@@ -43,6 +43,7 @@ object LastMessagePreviewFormatter {
             }
             MessageType.IMAGE -> media(label, "sent a photo", "Photo")
             MessageType.VOICE -> media(label, "sent a voice message", "Voice message")
+            MessageType.SYSTEM -> "Group updated"
             MessageType.UNKNOWN -> media(label, "sent a message", "Message")
         }
     }

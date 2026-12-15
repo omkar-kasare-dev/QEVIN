@@ -11,5 +11,8 @@ data class Message(
     val isPending: Boolean = false,
 
     // Soft-deleted by its sender. The text is cleared on the server.
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    // System messages only: "added", "removed" or "made_admin", and who it is about.
+    val action: String? = null,
+    val targetUid: String? = null
 )

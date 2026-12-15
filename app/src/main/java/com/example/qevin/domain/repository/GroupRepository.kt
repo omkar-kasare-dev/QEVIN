@@ -31,19 +31,13 @@ interface GroupRepository {
         uid: String
     ): Result<Unit>
 
-    /** Lets an existing member administer the group. Admin only. */
-    suspend fun makeAdmin(
-        conversationId: String, memberUid: String
-    ): Result<Unit>
+    suspend fun makeAdmin(conversationId: String, memberUid: String, actorUid: String): Result<Unit>
 
-    /** Removes a non-admin member. Admin only. Fails when offline. */
-    suspend fun removeMember(
-        conversationId: String, memberUid: String
-    ): Result<Unit>
+    suspend fun removeMember(conversationId: String, memberUid: String, actorUid: String): Result<Unit>
 
-    /** Adds people to the group. Admin only. Fails when offline. */
     suspend fun addMembers(
         conversationId: String,
-        memberUids: Collection<String>
+        memberUids: Collection<String>,
+        actorUid: String
     ): Result<Unit>
 }

@@ -8,6 +8,11 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
+
+import com.example.qevin.domain.model.MessageType
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.Transaction
+
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -122,10 +127,11 @@ class FirestoreGroupDataSource @Inject constructor(
         }.await()
     }
 
-    /** Adds [memberUid] to the admins. The rules allow this for admins only. */
-    suspend fun makeAdmin(conversationId: String, memberUid: String) {
+    /** Adds [memberUid] to the admins and records it. The rules allow this for admins only. */
+    suspend fun makeAdmin(conversationId: String, memberUid: String, actorUid: String) {
         require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
         require(memberUid.isNotBlank()) { "User ID cannot be empty." }
+        require(actorUid.isNotBlank()) { "Actor ID cannot be empty." }
 
         val reference = conversationsCollection.document(conversationId)
 
@@ -140,14 +146,16 @@ class FirestoreGroupDataSource @Inject constructor(
             if (memberUid in admins) return@runTransaction Unit
 
             transaction.update(reference, FIELD_ADMINS, admins + memberUid)
+            writeSystemMessage(transaction, reference, actorUid, ACTION_MADE_ADMIN, memberUid)
             Unit
         }.await()
     }
 
-    /** Removes one member and their unread entry. The rules allow admins only. */
-    suspend fun removeMember(conversationId: String, memberUid: String) {
+    /** Removes one member and their unread entry, and records it. Admins only. */
+    suspend fun removeMember(conversationId: String, memberUid: String, actorUid: String) {
         require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
         require(memberUid.isNotBlank()) { "User ID cannot be empty." }
+        require(actorUid.isNotBlank()) { "Actor ID cannot be empty." }
 
         val reference = conversationsCollection.document(conversationId)
 
@@ -157,16 +165,22 @@ class FirestoreGroupDataSource @Inject constructor(
                 ConversationDocument.FIELD_PARTICIPANTS, FieldValue.arrayRemove(memberUid),
                 FieldPath.of(FIELD_UNREAD_COUNTS, memberUid), FieldValue.delete()
             )
+            writeSystemMessage(transaction, reference, actorUid, ACTION_REMOVED, memberUid)
             Unit
         }.await()
     }
 
     /**
-     * Adds people who are not in the group yet, each with an unread count of 0.
-     * The rules allow admins only. People already in the group are skipped.
+     * Adds people who are not in the group yet, each with an unread count of 0,
+     * and records each one. Admins only. People already in the group are skipped.
      */
-    suspend fun addMembers(conversationId: String, memberUids: Collection<String>) {
+    suspend fun addMembers(
+        conversationId: String,
+        memberUids: Collection<String>,
+        actorUid: String
+    ) {
         require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
+        require(actorUid.isNotBlank()) { "Actor ID cannot be empty." }
 
         val wanted = memberUids.filter { it.isNotBlank() }.distinct()
         require(wanted.isNotEmpty()) { "Pick at least one person." }
@@ -197,8 +211,35 @@ class FirestoreGroupDataSource @Inject constructor(
                 FieldValue.arrayUnion(*fresh.toTypedArray()),
                 *extra.toTypedArray()
             )
+
+            // Capped: each message costs rule lookups, and one commit may only
+            // make a limited number of them. Extra people are added silently.
+            fresh.take(SYSTEM_MESSAGE_CAP).forEach { uid ->
+                writeSystemMessage(transaction, reference, actorUid, ACTION_ADDED, uid)
+            }
             Unit
         }.await()
+    }
+
+    private fun writeSystemMessage(
+        transaction: Transaction,
+        conversation: DocumentReference,
+        actorUid: String,
+        action: String,
+        targetUid: String
+    ) {
+        val message = conversation.collection(MESSAGES).document()
+        transaction.set(
+            message,
+            mapOf(
+                "messageId" to message.id,
+                "senderId" to actorUid,
+                "type" to MessageType.SYSTEM.value,
+                "action" to action,
+                "targetUid" to targetUid,
+                "sentAt" to FieldValue.serverTimestamp()
+            )
+        )
     }
 
     // The stored list, or for older groups the creator. Matches the rules.
@@ -214,5 +255,11 @@ class FirestoreGroupDataSource @Inject constructor(
     private companion object {
         const val FIELD_ADMINS = "admins"
         const val FIELD_UNREAD_COUNTS = "unreadCounts"
+
+        const val MESSAGES = "messages"
+        const val ACTION_ADDED = "added"
+        const val ACTION_REMOVED = "removed"
+        const val ACTION_MADE_ADMIN = "made_admin"
+        const val SYSTEM_MESSAGE_CAP = 8
     }
 }

@@ -32,22 +32,24 @@ class GroupRepositoryImpl @Inject constructor(
 
     override suspend fun makeAdmin(
         conversationId: String,
-        memberUid: String
+        memberUid: String,
+        actorUid: String
     ): Result<Unit> =
-        safeResult { dataSource.makeAdmin(conversationId, memberUid) }
+        safeResult { dataSource.makeAdmin(conversationId, memberUid, actorUid) }
 
     override suspend fun removeMember(
         conversationId: String,
-        memberUid: String
+        memberUid: String,
+        actorUid: String
     ): Result<Unit> =
-        safeResult { dataSource.removeMember(conversationId, memberUid) }
-
+        safeResult { dataSource.removeMember(conversationId, memberUid, actorUid) }
 
     override suspend fun addMembers(
         conversationId: String,
-        memberUids: Collection<String>
+        memberUids: Collection<String>,
+        actorUid: String
     ): Result<Unit> =
-        safeResult { dataSource.addMembers(conversationId, memberUids) }
+        safeResult { dataSource.addMembers(conversationId, memberUids, actorUid) }
 
     private suspend fun <T> safeResult(block: suspend () -> T): Result<T> =
         try {

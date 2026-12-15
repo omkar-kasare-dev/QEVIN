@@ -24,7 +24,10 @@ data class MessageDocument(
 
     var deleted: Boolean = false,
 
-    var deletedAt: Date? = null
+    var deletedAt: Date? = null,
+    var action: String = "",
+
+    var targetUid: String = ""
 
 ) {
 
@@ -39,7 +42,9 @@ data class MessageDocument(
             type = MessageType.fromValue(type),
             sentAt = sentAt?.time,
             isPending = isPending,
-            isDeleted = deleted
+            isDeleted = deleted,
+            action = action.takeIf { it.isNotBlank() },
+            targetUid = targetUid.takeIf { it.isNotBlank() }
         )
     }
 

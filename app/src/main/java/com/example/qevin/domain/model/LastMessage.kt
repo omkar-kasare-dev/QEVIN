@@ -6,6 +6,7 @@ enum class MessageType {
     TEXT,
     IMAGE,
     VOICE,
+    SYSTEM,
     UNKNOWN;
 
     val value: String

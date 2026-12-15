@@ -292,12 +292,20 @@ fun ConversationScreen(
                     ) { item ->
                         when (item) {
                             is ChatItem.DateHeader -> DateSeparator(label = item.label)
-                            is ChatItem.Bubble -> ChatMessageBubble(
-                                message = item.message,
-                                onRetry = viewModel::retry,
-                                onDiscard = viewModel::discard,
-                                onLongPress = { actionTarget = item.message }
-                            )
+                            is ChatItem.Bubble ->
+                                if (item.message.isSystem) {
+                                    SystemNotice(
+                                        text = item.message.text,
+                                        onLongPress = { actionTarget = item.message }
+                                    )
+                                } else {
+                                    ChatMessageBubble(
+                                        message = item.message,
+                                        onRetry = viewModel::retry,
+                                        onDiscard = viewModel::discard,
+                                        onLongPress = { actionTarget = item.message }
+                                    )
+                                }
                         }
                     }
                 }
@@ -1023,6 +1031,31 @@ private fun RemovedNotice(onBackClick: () -> Unit) {
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onBackClick)
                 .padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SystemNotice(
+    text: String,
+    onLongPress: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = QevinColors.TextSecondary,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth(0.8f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(QevinColors.ElevatedSurface.copy(alpha = 0.7f))
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
         )
     }
 }

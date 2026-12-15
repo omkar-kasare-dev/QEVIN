@@ -65,6 +65,8 @@ class AddMembersViewModel @Inject constructor(
     val events: SharedFlow<AddMembersEvent> = _events.asSharedFlow()
 
     private var existingMembers: Set<String> = emptySet()
+
+    private var myUid: String? = null
     private var contacts: List<GroupMemberUi> = emptyList()
     private var term: String = ""
     private var searchJob: Job? = null
@@ -216,8 +218,15 @@ class AddMembersViewModel @Inject constructor(
         _uiState.update { it.copy(isAdding = true) }
 
         viewModelScope.launch {
+            val actor = authRepository.currentUser.first()?.id
+            if (actor == null) {
+                _uiState.update { it.copy(isAdding = false) }
+                _events.tryEmit(AddMembersEvent.Error("You are signed out."))
+                return@launch
+            }
+
             groupRepository
-                .addMembers(conversationId, state.selected.map { it.uid })
+                .addMembers(conversationId, state.selected.map { it.uid }, actor)
                 .onSuccess {
                     // Stays busy until navigation leaves the screen.
                     _events.tryEmit(AddMembersEvent.Added)

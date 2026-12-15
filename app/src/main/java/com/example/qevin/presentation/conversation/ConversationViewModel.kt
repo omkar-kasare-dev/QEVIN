@@ -99,7 +99,9 @@ data class MessageUiModel(
     // Your own confirmed, not-yet-deleted messages.
     val canDelete: Boolean = false,
     // Any confirmed message can be removed from your own view.
-    val canHideForMe: Boolean = false
+    val canHideForMe: Boolean = false,
+    // A notice such as "Asha added Ravi". Shown centred, with no bubble or ticks.
+    val isSystem: Boolean = false
 )
 
 /** One row of the chat list: a day header or a message bubble. */
@@ -460,6 +462,7 @@ class ConversationViewModel @Inject constructor(
                 .onSuccess { page ->
                     if (page.size < MessagePaging.PAGE_SIZE) reachedStart.value = true
                     archive.update { it + page.associateBy { message -> message.id } }
+                    archiveOwner?.let { requestSystemNames(page, it) }
                 }
                 .onFailure { error ->
                     Log.w(TAG, "Loading older messages failed", error)
@@ -494,6 +497,7 @@ class ConversationViewModel @Inject constructor(
                                 latestLive = live
                                 liveWindowFull.value = live.size >= MessagePaging.LIVE_WINDOW
                                 remember(live)
+                                requestSystemNames(live, uid)
                             },
                         archive
                     ) { live, older -> merge(older, live) }
@@ -607,6 +611,18 @@ class ConversationViewModel @Inject constructor(
         names: Map<String, String>,
         conversation: Conversation?
     ): MessageUiModel? {
+
+        if (message.type == MessageType.SYSTEM) {
+            return MessageUiModel(
+                id = message.id,
+                text = systemText(message, uid, names),
+                timeLabel = message.sentAt?.let(::formatTime).orEmpty(),
+                isSent = false,
+                status = MessageStatus.SENT,
+                canHideForMe = !message.isPending,
+                isSystem = true
+            )
+        }
         val isMine = message.senderId == uid
         val senderName = if (isGroup && !isMine) names[message.senderId] else null
 
@@ -627,6 +643,7 @@ class ConversationViewModel @Inject constructor(
             MessageType.TEXT -> message.text.trim().ifEmpty { return null }
             MessageType.IMAGE -> "📷 Photo"
             MessageType.VOICE -> "🎤 Voice message"
+            MessageType.SYSTEM -> return null
             MessageType.UNKNOWN -> "Message unavailable"
         }
 
@@ -643,6 +660,68 @@ class ConversationViewModel @Inject constructor(
                     (status == MessageStatus.SENT || status == MessageStatus.READ),
             canHideForMe = !message.isPending
         )
+    }
+
+    private fun systemText(
+        message: Message,
+        uid: String,
+        names: Map<String, String>
+    ): String {
+        fun nameOf(id: String?): String = when {
+            id == null -> "Someone"
+            else -> names[id] ?: "Someone"
+        }
+
+        val actorIsMe = message.senderId == uid
+        val targetIsMe = message.targetUid == uid
+        val actor = nameOf(message.senderId)
+        val target = nameOf(message.targetUid)
+
+        return when (message.action) {
+            "added" -> when {
+                actorIsMe -> "You added $target"
+                targetIsMe -> "$actor added you"
+                else -> "$actor added $target"
+            }
+            "removed" -> if (actorIsMe) "You removed $target" else "$actor removed $target"
+            "made_admin" -> when {
+                actorIsMe -> "You made $target an admin"
+                targetIsMe -> "$actor made you an admin"
+                else -> "$actor made $target an admin"
+            }
+            else -> "Group updated"
+        }
+    }
+
+    /**
+     * System messages name people who may not be in the group any more (a
+     * removed member), so their profiles are fetched here, once each.
+     */
+    private fun requestSystemNames(messages: Collection<Message>, uid: String) {
+        val ids = messages.asSequence()
+            .filter { it.type == MessageType.SYSTEM }
+            .flatMap { sequenceOf(it.senderId, it.targetUid) }
+            .filterNotNull()
+            .filter { it.isNotBlank() && it != uid }
+            .toSet()
+
+        val missing = ids - requestedSenders
+        if (missing.isEmpty()) return
+
+        requestedSenders += missing
+
+        viewModelScope.launch {
+            profileRepository.getParticipantProfiles(missing)
+                .onSuccess { fetched ->
+                    val names = missing.associateWith { UNKNOWN_NAME } +
+                            fetched.associate { it.uid to nameOf(it) }
+                    senderNames.update { it + names }
+                }
+                .onFailure { error ->
+                    Log.w(TAG, "System message profile fetch failed", error)
+                    requestedSenders -= missing
+                }
+        }
     }
 
     /**
