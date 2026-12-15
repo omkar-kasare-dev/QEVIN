@@ -1,5 +1,6 @@
 package com.example.qevin.presentation.conversation
 
+import kotlinx.coroutines.flow.asStateFlow
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -160,6 +161,14 @@ class ConversationViewModel @Inject constructor(
 
     private val isGroupChat = MutableStateFlow(false)
 
+    // True once you are no longer a member of this group (an admin removed
+    // you while the chat was open).
+    private val removedFromGroup = MutableStateFlow(false)
+    val isRemoved: StateFlow<Boolean> = removedFromGroup.asStateFlow()
+
+    // Header of the group as it was before access was lost.
+    private var lastGroupState: ConversationUiState? = null
+
     // Latest conversation document, used to work out read receipts.
     private val currentConversation = MutableStateFlow<Conversation?>(null)
 
@@ -284,6 +293,7 @@ class ConversationViewModel @Inject constructor(
 
     /** Call on every change of the message box. */
     fun onTextChanged(text: String) {
+        if (removedFromGroup.value) return
         val uid = myUid ?: return
 
         // Same rule as sending: a valid direct chat or an existing conversation.
@@ -345,6 +355,11 @@ class ConversationViewModel @Inject constructor(
 
             if (uid == null) {
                 _errors.tryEmit("You are signed out.")
+                return@launch
+            }
+
+            if (removedFromGroup.value) {
+                _errors.tryEmit("You're no longer a member of this group.")
                 return@launch
             }
 
@@ -716,6 +731,10 @@ class ConversationViewModel @Inject constructor(
                 conversationExists.value = conversation != null
                 currentConversation.value = conversation
 
+                if (conversation != null && uid !in conversation.participantIds) {
+                    removedFromGroup.value = true
+                }
+
                 val isGroup = conversation?.type == ConversationType.GROUP
                 isGroupChat.value = isGroup
                 if (conversation != null && isGroup) loadSenderNames(uid, conversation)
@@ -724,7 +743,14 @@ class ConversationViewModel @Inject constructor(
             }
             .map { Lookup(done = true, value = it) }
             .catch { error ->
-                Log.w(TAG, "Conversation listener failed", error)
+                val denied = (error as? FirebaseFirestoreException)?.code ==
+                        FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (denied && isGroupChat.value) {
+                    Log.i(TAG, "Access to the group was lost: removed")
+                    removedFromGroup.value = true
+                } else {
+                    Log.w(TAG, "Conversation listener failed", error)
+                }
                 emit(Lookup<Conversation>(done = true))
             }
             .onStart { emit(Lookup<Conversation>(done = false)) }
@@ -768,7 +794,7 @@ class ConversationViewModel @Inject constructor(
             val name = loaded.name ?: "Group"
             val count = loaded.participantIds.size
 
-            return ConversationUiState(
+            val groupState = ConversationUiState(
                 isLoading = false,
                 title = name,
                 initials = initialsOf(name),
@@ -776,6 +802,8 @@ class ConversationViewModel @Inject constructor(
                 isGroup = true,
                 statusLabel = if (count == 1) "1 member" else "$count members"
             )
+            lastGroupState = groupState
+            return groupState
         }
 
         if (otherUid != null) {
@@ -799,6 +827,10 @@ class ConversationViewModel @Inject constructor(
                 isOnline = isOnline,
                 statusLabel = if (isOnline) "Online" else "Offline"
             )
+        }
+
+        if (removedFromGroup.value) {
+            lastGroupState?.let { return it.copy(statusLabel = null) }
         }
 
         // Not a real conversation (a local sample ID, or a group that has not

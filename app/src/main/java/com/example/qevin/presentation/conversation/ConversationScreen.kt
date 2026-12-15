@@ -88,6 +88,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontStyle
 
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.DoneAll
+
 @Composable
 fun ConversationScreen(
     conversationId: String,
@@ -102,6 +105,8 @@ fun ConversationScreen(
     val olderState by viewModel.olderState.collectAsStateWithLifecycle()
     val typingLabel by viewModel.typingLabel.collectAsStateWithLifecycle()
 
+
+    val isRemoved by viewModel.isRemoved.collectAsStateWithLifecycle()
     // Real conversations use the loaded title. Sample IDs ("rahul", ...) fall
     // back to the old lookup. While loading, show nothing rather than flicker.
     val contactName = uiState.title
@@ -236,31 +241,35 @@ fun ConversationScreen(
                     photoUrl = uiState.photoUrl,
                     isGroup = uiState.isGroup,
                     isOnline = uiState.isOnline,
-                    statusLabel = typingLabel ?: uiState.statusLabel,
+                    statusLabel = if (isRemoved) null else typingLabel ?: uiState.statusLabel,
                     onBackClick = onBackClick,
                     onVoiceCallClick = onVoiceCallClick,
                     onVideoCallClick = onVideoCallClick,
-                    onMoreClick = { if (uiState.isGroup) onMoreClick() }
+                    onMoreClick = { if (uiState.isGroup && !isRemoved) onMoreClick() }
                 )
             },
             bottomBar = {
-                MessageComposer(
-                    value = messageText,
-                    onValueChange = {
-                        if (it.length <= 4000) {
-                            messageText = it
-                            viewModel.onTextChanged(it)
+                if (isRemoved) {
+                    RemovedNotice(onBackClick = onBackClick)
+                } else {
+                    MessageComposer(
+                        value = messageText,
+                        onValueChange = {
+                            if (it.length <= 4000) {
+                                messageText = it
+                                viewModel.onTextChanged(it)
+                            }
+                        },
+                        onSendClick = {
+                            val trimmedMessage = messageText.trim()
+                            if (trimmedMessage.isNotEmpty()) {
+                                // The sent message appears through the live list.
+                                viewModel.sendMessage(trimmedMessage)
+                                messageText = ""
+                            }
                         }
-                    },
-                    onSendClick = {
-                        val trimmedMessage = messageText.trim()
-                        if (trimmedMessage.isNotEmpty()) {
-                            // The sent message appears through the live list.
-                            viewModel.sendMessage(trimmedMessage)
-                            messageText = ""
-                        }
-                    }
-                )
+                    )
+                }
             }
         ) { innerPadding ->
             Box(
@@ -332,7 +341,7 @@ fun ConversationScreen(
                     }
                 }
 
-                if (items.isEmpty() && !uiState.isLoading) {
+                if (items.isEmpty() && !uiState.isLoading && !isRemoved) {
                     Text(
                         text = "No messages yet.\nSay hello 👋",
                         color = QevinColors.TextSecondary,
@@ -623,18 +632,18 @@ private fun ChatMessageBubble(
                             modifier = Modifier.size(10.dp)
                         )
 
-                        MessageStatus.SENT -> Text(
-                            text = "✓",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
+                        MessageStatus.SENT -> Icon(
+                            imageVector = Icons.Rounded.Done,
+                            contentDescription = "Sent",
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(13.dp)
                         )
 
-                        MessageStatus.READ -> Text(
-                            text = "✓✓",
-                            color = QevinColors.Lavender,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
+                        MessageStatus.READ -> Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = "Read",
+                            tint = ReadTickColor,
+                            modifier = Modifier.size(13.dp)
                         )
 
                         MessageStatus.FAILED -> Icon(
@@ -687,6 +696,7 @@ private fun ChatMessageBubble(
 
 // Light red that stays readable on the violet bubble.
 private val FailedColor = Color(0xFFFFB4AB)
+private val ReadTickColor = QevinColors.Info
 
 //----------------------------------------
 
@@ -981,6 +991,38 @@ private fun OlderMessagesPill(
             text = text,
             color = QevinColors.TextPrimary,
             fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun RemovedNotice(onBackClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(QevinColors.Background.copy(alpha = 0.98f))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "You were removed from this group.\nYou can't send or read messages anymore.",
+            color = QevinColors.TextSecondary,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Go back",
+            color = QevinColors.Lavender,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onBackClick)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         )
     }
 }
