@@ -9,6 +9,7 @@ import com.example.qevin.core.designsystem.theme.QEVINTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 import android.util.Log
+import com.example.qevin.presentation.security.EncryptionResetDialogHost
 import com.google.firebase.FirebaseApp
 
 @AndroidEntryPoint
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             QEVINTheme {
                 QevinApp()
+                EncryptionResetDialogHost()
             }
         }
     }
