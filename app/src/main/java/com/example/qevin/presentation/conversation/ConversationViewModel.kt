@@ -60,7 +60,7 @@ import com.example.qevin.domain.repository.HiddenMessageRepository
 
 import com.example.qevin.domain.model.KeyStatus
 import com.example.qevin.domain.repository.EncryptionKeyRepository
-
+import kotlinx.coroutines.CancellationException
 /**
  * What the conversation header needs. [title] is null while it is still
  * loading, or when the ID is a local sample (not a real conversation); the
@@ -394,11 +394,18 @@ class ConversationViewModel @Inject constructor(
                 return@launch
             }
 
-            outboxRepository.enqueue(
-                conversationId = conversationId,
-                senderUid = uid,
-                text = body
-            )
+            try {
+                outboxRepository.enqueue(
+                    conversationId = conversationId,
+                    senderUid = uid,
+                    text = body
+                )
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.w(TAG, "Could not save message: ${exception.javaClass.simpleName}")
+                _errors.tryEmit("Couldn't save the message. Please try again.")
+            }
         }
     }
 

@@ -40,4 +40,15 @@ interface OutboxDao {
 
     @Query("DELETE FROM outbox_messages WHERE state = 'SENT' AND sentAt < :before")
     suspend fun purgeSent(before: Long)
+
+    //
+    // Rows written before the outbox text was encrypted.
+    @Query("SELECT * FROM outbox_messages WHERE text NOT LIKE 'e1:%'")
+    suspend fun getLegacyRows(): List<OutboxMessageEntity>
+
+    @Query(
+        "UPDATE outbox_messages SET text = :protectedText " +
+                "WHERE localId = :localId AND text NOT LIKE 'e1:%'"
+    )
+    suspend fun replaceLegacyText(localId: String, protectedText: String)
 }

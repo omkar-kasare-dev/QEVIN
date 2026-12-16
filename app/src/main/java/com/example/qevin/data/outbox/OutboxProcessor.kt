@@ -1,6 +1,8 @@
 package com.example.qevin.data.outbox
 
 import android.util.Log
+import com.example.qevin.domain.crypto.LocalTextProtector
+import com.example.qevin.domain.crypto.LocalTextResult
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.MessageRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -34,7 +36,8 @@ class OutboxProcessor @Inject constructor(
     private val messageRepository: MessageRepository,
     private val authRepository: AuthRepository,
     private val networkMonitor: NetworkMonitor,
-    private val scheduler: OutboxScheduler
+    private val scheduler: OutboxScheduler,
+    private val textProtector: LocalTextProtector
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -51,6 +54,17 @@ class OutboxProcessor @Inject constructor(
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+
+        // One-time: encrypt rows written before the outbox text was protected.
+        scope.launch {
+            try {
+                protectLegacyRows()
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.w(TAG, "Legacy row protection failed: ${exception.javaClass.simpleName}")
+            }
+        }
 
         // The single in-app worker.
         scope.launch {
@@ -111,11 +125,29 @@ class OutboxProcessor @Inject constructor(
             // problem, later ones wait for it.
             if (message.conversationId in blockedConversations) continue
 
+            val text = when (
+                val revealed = textProtector.reveal(message.text, OutboxBinding.of(message))
+            ) {
+                is LocalTextResult.Revealed -> revealed.text
+                LocalTextResult.Unrecoverable -> {
+                    // Corrupt or its key is gone: a retry cannot fix it.
+                    Log.e(TAG, "Queued message cannot be read; marking failed")
+                    dao.markFailed(message.localId)
+                    continue
+                }
+                LocalTextResult.Unavailable -> {
+                    // The local key is busy right now. Keep order and try later.
+                    blockedConversations += message.conversationId
+                    needsRetry = true
+                    continue
+                }
+            }
+
             messageRepository
                 .sendTextMessage(
                     conversationId = message.conversationId,
                     senderUid = uid,
-                    text = message.text,
+                    text = text,
                     messageId = message.localId
                 )
                 .onSuccess {
@@ -143,6 +175,14 @@ class OutboxProcessor @Inject constructor(
         }
 
         sentAny
+    }
+
+    /** Encrypts any row that still holds plaintext. Does nothing when there are none. */
+    private suspend fun protectLegacyRows() {
+        for (row in dao.getLegacyRows()) {
+            val protectedText = textProtector.protect(row.text, OutboxBinding.of(row))
+            dao.replaceLegacyText(row.localId, protectedText)
+        }
     }
 
     private fun scheduleRetry() {

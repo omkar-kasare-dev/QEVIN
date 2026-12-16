@@ -6,10 +6,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="qevin_e2ee_keys.xml" />
+        <exclude domain="database" path="." />
     </cloud-backup>
 
     <device-transfer>
         <exclude domain="sharedpref" path="qevin_e2ee_keys.xml" />
+        <exclude domain="database" path="." />
     </device-transfer>
 
 </data-extraction-rules>
