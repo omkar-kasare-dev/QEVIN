@@ -36,11 +36,8 @@ object LastMessagePreviewFormatter {
         }
 
         return when (last.type) {
-            MessageType.TEXT -> {
-                val body = last.text.normalizeWhitespace()
-                    .ifEmpty { return UNAVAILABLE }
-                if (label != null) "$label: $body" else body
-            }
+            MessageType.TEXT ->
+                if (label != null) "$label: Encrypted message" else "Encrypted message"
             MessageType.IMAGE -> media(label, "sent a photo", "Photo")
             MessageType.VOICE -> media(label, "sent a voice message", "Voice message")
             MessageType.SYSTEM -> "Group updated"

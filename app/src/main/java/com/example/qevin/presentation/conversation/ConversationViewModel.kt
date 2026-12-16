@@ -58,6 +58,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.example.qevin.domain.repository.HiddenMessageRepository
 
+import com.example.qevin.domain.model.KeyStatus
+import com.example.qevin.domain.repository.EncryptionKeyRepository
+
 /**
  * What the conversation header needs. [title] is null while it is still
  * loading, or when the ID is a local sample (not a real conversation); the
@@ -140,7 +143,8 @@ class ConversationViewModel @Inject constructor(
     private val presenceRepository: PresenceRepository,
     private val outboxRepository: OutboxRepository,
     private val typingRepository: TypingRepository,
-    private val hiddenMessageRepository: HiddenMessageRepository
+    private val hiddenMessageRepository: HiddenMessageRepository,
+    private val encryptionKeyRepository: EncryptionKeyRepository
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -364,7 +368,17 @@ class ConversationViewModel @Inject constructor(
                 _errors.tryEmit("You're no longer a member of this group.")
                 return@launch
             }
+           // Encryption
+            if (isGroupChat.value) {
+                _errors.tryEmit("Encrypted group chats aren't available yet.")
+                return@launch
+            }
 
+            if (encryptionKeyRepository.status.value is KeyStatus.ResetRequired) {
+                _errors.tryEmit("Reset encryption to send messages.")
+                return@launch
+            }
+            //----------------------------------------------------
             // Allowed: a valid direct chat (created by its first message) or
             // any conversation that exists, including groups. Local sample
             // IDs such as "rahul" are neither, so they stay blocked.
@@ -639,7 +653,9 @@ class ConversationViewModel @Inject constructor(
             )
         }
 
-        val body = when (message.type) {
+        val body = if (message.decryptFailed) {
+            DECRYPT_FAILED_TEXT
+        } else when (message.type) {
             MessageType.TEXT -> message.text.trim().ifEmpty { return null }
             MessageType.IMAGE -> "📷 Photo"
             MessageType.VOICE -> "🎤 Voice message"
@@ -967,5 +983,6 @@ class ConversationViewModel @Inject constructor(
         const val TYPING_REFRESH_MS = 3_000L
         const val TYPING_IDLE_MS = 4_000L
         const val MARK_READ_RETRY_MS = 30_000L
+        const val DECRYPT_FAILED_TEXT = "Can't decrypt this message"
     }
 }
