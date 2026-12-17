@@ -510,5 +510,4 @@ internal fun InfoState(
             )
         }
     }
-}class NewGroupScreen {
 }

@@ -369,10 +369,7 @@ class ConversationViewModel @Inject constructor(
                 return@launch
             }
            // Encryption
-            if (isGroupChat.value) {
-                _errors.tryEmit("Encrypted group chats aren't available yet.")
-                return@launch
-            }
+
 
             if (encryptionKeyRepository.status.value is KeyStatus.ResetRequired) {
                 _errors.tryEmit("Reset encryption to send messages.")
@@ -644,6 +641,9 @@ class ConversationViewModel @Inject constructor(
                 isSystem = true
             )
         }
+
+        // Sent before this person joined: there is no key for them. Not shown.
+        if (message.sentBeforeJoining) return null
         val isMine = message.senderId == uid
         val senderName = if (isGroup && !isMine) names[message.senderId] else null
 

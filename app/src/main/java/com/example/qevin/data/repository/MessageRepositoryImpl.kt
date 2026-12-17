@@ -1,96 +1,15 @@
 package com.example.qevin.data.repository
-/*
-import com.example.qevin.data.remote.FirestoreMessageDataSource
-import com.example.qevin.domain.model.Message
-import com.example.qevin.domain.repository.MessageRepository
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import javax.inject.Inject
-import javax.inject.Singleton
-
-@Singleton
-class MessageRepositoryImpl @Inject constructor(
-    private val dataSource: FirestoreMessageDataSource
-) : MessageRepository {
-
-    override suspend fun sendTextMessage(
-        conversationId: String,
-        senderUid: String,
-        text: String,
-        messageId: String?
-    ): Result<String> = safeResult {
-        dataSource.sendTextMessage(
-            conversationId = conversationId,
-            senderUid = senderUid,
-            text = text,
-            messageId = messageId
-        )
-    }
-
-    override suspend fun markConversationRead(
-        conversationId: String,
-        uid: String
-    ): Result<Unit> = safeResult {
-        dataSource.markConversationRead(
-            conversationId = conversationId,
-            uid = uid
-        )
-    }
-
-    override fun observeMessages(conversationId: String): Flow<List<Message>> =
-        dataSource
-            .observeMessages(conversationId)
-            .distinctUntilChanged()
-
-
-    override suspend fun loadOlderMessages(
-        conversationId: String,
-        beforeMessageId: String,
-        pageSize: Int
-    ): Result<List<Message>> = safeResult {
-        dataSource.loadOlderMessages(
-            conversationId = conversationId,
-            beforeMessageId = beforeMessageId,
-            pageSize = pageSize
-        )
-    }
-
-    override suspend fun deleteMessage(
-        conversationId: String,
-        messageId: String,
-        uid: String
-    ): Result<Unit> = safeResult {
-        dataSource.deleteMessage(
-            conversationId = conversationId,
-            messageId = messageId,
-            uid = uid
-        )
-    }
-
-    private suspend fun <T> safeResult(block: suspend () -> T): Result<T> {
-        return try {
-            Result.success(block())
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Result.failure(exception)
-        }
-    }
-}
-
- */
 
 import com.example.qevin.data.remote.FirestoreMessageDataSource
-import com.example.qevin.data.remote.FirestorePublicKeyDataSource
 import com.example.qevin.data.remote.model.StoredMessage
+import com.example.qevin.domain.crypto.DecryptFailure
 import com.example.qevin.domain.crypto.DecryptResult
+import com.example.qevin.domain.crypto.MembersWithoutKeysException
 import com.example.qevin.domain.crypto.MessageCipher
 import com.example.qevin.domain.crypto.MessageContext
 import com.example.qevin.domain.crypto.RecipientKey
 import com.example.qevin.domain.crypto.RecipientKeyInvalidException
 import com.example.qevin.domain.crypto.RecipientKeyMissingException
-import com.example.qevin.domain.crypto.UnsupportedConversationException
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.Message
 import com.example.qevin.domain.model.MessageType
@@ -105,7 +24,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -113,7 +31,7 @@ import javax.inject.Singleton
 @Singleton
 class MessageRepositoryImpl @Inject constructor(
     private val dataSource: FirestoreMessageDataSource,
-    private val publicKeys: FirestorePublicKeyDataSource,
+    private val keyDirectory: PublicKeyDirectory,
     private val cipher: MessageCipher,
     private val authRepository: AuthRepository
 ) : MessageRepository {
@@ -142,26 +60,47 @@ class MessageRepositoryImpl @Inject constructor(
                     (messageId.isNotBlank() && '/' !in messageId && '|' !in messageId)
         ) { "Message ID is not valid." }
 
-        // Direct IDs name both people, so no read is needed to find the recipient.
-        val recipientUid = ConversationIds.otherParticipant(conversationId, senderUid)
-            ?: throw UnsupportedConversationException()
-
         val id = messageId ?: UUID.randomUUID().toString()
 
-        // Always the current key, read from the server.
-        val published = publicKeys.fetch(recipientUid)
-            ?: throw RecipientKeyMissingException()
-        val recipientBytes = try {
-            Base64.getDecoder().decode(published.publicKeyset)
-        } catch (exception: IllegalArgumentException) {
-            throw RecipientKeyInvalidException()
+        // Direct IDs name both people. Anything else must be an existing group,
+        // whose current members are read from the server.
+        val directRecipient = ConversationIds.otherParticipant(conversationId, senderUid)
+        val others: List<String>
+        val maxKeyAgeMs: Long
+        if (directRecipient != null) {
+            others = listOf(directRecipient)
+            maxKeyAgeMs = 0L // always the current key
+        } else {
+            val participants = dataSource.fetchGroupParticipants(conversationId)
+            check(senderUid in participants) {
+                "You are not a participant in this conversation."
+            }
+            others = participants.filter { it != senderUid }
+            maxKeyAgeMs = GROUP_KEY_MAX_AGE_MS
         }
-        if (recipientBytes.isEmpty()) throw RecipientKeyInvalidException()
+
+        val lookups = keyDirectory.lookup(others, maxKeyAgeMs)
+        val recipients = LinkedHashMap<String, RecipientKey>()
+        val missing = ArrayList<String>()
+        for (uid in others) {
+            when (val lookup = lookups[uid]) {
+                is KeyLookup.Found -> recipients[uid] = RecipientKey(uid, lookup.bytes)
+                KeyLookup.Invalid -> throw RecipientKeyInvalidException()
+                else -> missing += uid
+            }
+        }
+        if (missing.isNotEmpty()) {
+            throw if (directRecipient != null) {
+                RecipientKeyMissingException()
+            } else {
+                MembersWithoutKeysException(missing)
+            }
+        }
 
         val payload = cipher.encrypt(
             context = MessageContext(conversationId, id, senderUid),
             plaintext = body,
-            recipients = mapOf(recipientUid to RecipientKey(recipientUid, recipientBytes))
+            recipients = recipients
         )
 
         dataSource.sendEncryptedMessage(
@@ -224,7 +163,7 @@ class MessageRepositoryImpl @Inject constructor(
         )
     }
 
-    /** Turns a stored message into a readable one, or flags it as undecryptable. */
+    /** Turns a stored message into a readable one, or flags why it is not. */
     private suspend fun open(conversationId: String, uid: String, stored: StoredMessage): Message {
         val message = stored.message
         if (message.type != MessageType.TEXT || message.isDeleted) return message
@@ -246,7 +185,11 @@ class MessageRepositoryImpl @Inject constructor(
                 synchronized(plaintextCache) { plaintextCache[cacheKey] = result.text }
                 message.copy(text = result.text)
             }
-            is DecryptResult.Failure -> message.copy(decryptFailed = true)
+            is DecryptResult.Failure -> message.copy(
+                decryptFailed = true,
+                // No wrap for this user: sent before they joined the group.
+                sentBeforeJoining = result.reason == DecryptFailure.NO_KEY_FOR_THIS_USER
+            )
         }
     }
 
@@ -263,5 +206,9 @@ class MessageRepositoryImpl @Inject constructor(
     private companion object {
         const val MAX_TEXT_LENGTH = 4000
         const val CACHE_SIZE = 1000
+
+        // Cached group member keys may be this old. A member who reset their
+        // key within this window cannot read messages sent in it.
+        const val GROUP_KEY_MAX_AGE_MS = 120_000L
     }
 }
