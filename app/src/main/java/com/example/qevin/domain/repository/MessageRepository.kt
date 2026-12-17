@@ -69,4 +69,10 @@ interface MessageRepository {
         messageId: String,
         uid: String
     ): Result<Unit>
+
+    /**
+     * Forgets decrypted text and other per-user data kept in memory. Call when
+     * the signed-in user changes or signs out.
+     */
+    fun clearLocalCaches()
 }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
+import com.example.qevin.domain.repository.MessageRepository
 @HiltAndroidApp
 class QEVINApplication : Application() {
 
@@ -27,6 +27,8 @@ class QEVINApplication : Application() {
     @Inject lateinit var presenceRepository: PresenceRepository
     @Inject lateinit var encryptionKeyRepository: EncryptionKeyRepository
     @Inject lateinit var networkMonitor: NetworkMonitor
+
+    @Inject lateinit var messageRepository: MessageRepository
 
     // Lives as long as the process. Main.immediate because lifecycle observers
     // must be registered on the main thread.
@@ -76,11 +78,14 @@ class QEVINApplication : Application() {
             .map { it?.id }
             .distinctUntilChanged()
 
-        // Sign-out or user switch: drop the in-memory state.
+        // Sign-out or user switch: drop in-memory state, including decrypted text.
         appScope.launch {
             signedInUid
                 .catch { Log.w("QEVIN_E2EE", "Key sign-out watcher failed", it) }
-                .collect { uid -> if (uid == null) encryptionKeyRepository.clear() }
+                .collect { uid ->
+                    if (uid == null) encryptionKeyRepository.clear()
+                    messageRepository.clearLocalCaches()
+                }
         }
 
         appScope.launch {

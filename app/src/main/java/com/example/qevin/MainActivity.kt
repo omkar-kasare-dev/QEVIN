@@ -11,12 +11,19 @@ import dagger.hilt.android.AndroidEntryPoint
 import android.util.Log
 import com.example.qevin.presentation.security.EncryptionResetDialogHost
 import com.google.firebase.FirebaseApp
-
+import android.view.WindowManager
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Blocks screenshots and screen recording, and hides chat content in
+        // the recents screen. Applies to every screen of the app.
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
 
         val firebaseApp = FirebaseApp.getInstance()
 

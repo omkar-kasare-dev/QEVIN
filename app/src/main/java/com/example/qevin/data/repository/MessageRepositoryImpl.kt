@@ -203,6 +203,11 @@ class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun clearLocalCaches() {
+        synchronized(plaintextCache) { plaintextCache.clear() }
+        keyDirectory.clear()
+    }
+
     private companion object {
         const val MAX_TEXT_LENGTH = 4000
         const val CACHE_SIZE = 1000

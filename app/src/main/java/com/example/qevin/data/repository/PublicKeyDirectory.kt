@@ -68,6 +68,10 @@ class PublicKeyDirectory @Inject constructor(
         return KeyLookup.Found(bytes)
     }
 
+    fun clear() {
+        cache.clear()
+    }
+
     private companion object {
         const val PARALLEL_READS = 8
     }
