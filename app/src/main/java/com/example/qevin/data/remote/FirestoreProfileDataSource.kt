@@ -14,6 +14,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.google.firebase.firestore.FieldPath
 
+import com.google.firebase.firestore.DocumentSnapshot
+import kotlinx.coroutines.flow.flowOf
+
 
 @Singleton
 class FirestoreProfileDataSource @Inject constructor(
@@ -281,30 +284,93 @@ class FirestoreProfileDataSource @Inject constructor(
             ?.takeIf { it.isNotBlank() }
     }
 
-    //------------------------
 
     // Batched lookup for conversation rows. whereIn accepts at most 30 values.
+    // One-shot batched lookup. whereIn accepts at most 30 values.
     suspend fun getParticipantProfiles(uids: Collection<String>): List<ParticipantProfile> {
         val distinct = uids.filter { it.isNotBlank() }.distinct()
 
-        return distinct.chunked(30).flatMap { chunk ->
+        return distinct.chunked(MAX_WHERE_IN).flatMap { chunk ->
             usersCollection
                 .whereIn(FieldPath.documentId(), chunk)
                 .get()
                 .await()
                 .documents
-                .mapNotNull { doc ->
-                    val profile = doc.toObject(UserProfileDocument::class.java)
-                        ?: return@mapNotNull null
-                    ParticipantProfile(
-                        uid = doc.id,
-                        displayName = profile.displayName,
-                        username = profile.username,
-                        photoUrl = profile.photoUrl?.takeIf {
-                            it.startsWith("http://") || it.startsWith("https://")
-                        }
-                    )
-                }
+                .mapNotNull(::toParticipant)
         }
     }
+
+    /**
+     * Live profiles for [uids], keyed by uid. Emits once every batch of 30 has
+     * reported, then again whenever any of them changes. A uid with no profile
+     * document is simply absent. Errors close the flow: collectors must use
+     * .catch. Listeners are removed when collection stops.
+     */
+    fun observeParticipantProfiles(
+        uids: Collection<String>
+    ): Flow<Map<String, ParticipantProfile>> {
+        val distinct = uids.filter { it.isNotBlank() }.distinct().sorted()
+        if (distinct.isEmpty()) return flowOf(emptyMap())
+
+        val chunks = distinct.chunked(MAX_WHERE_IN)
+
+        return callbackFlow {
+            val lock = Any()
+            val latest = arrayOfNulls<Map<String, ParticipantProfile>>(chunks.size)
+
+            val registrations = chunks.mapIndexed { index, chunk ->
+                usersCollection
+                    .whereIn(FieldPath.documentId(), chunk)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            close(error)
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null) return@addSnapshotListener
+
+                        val parsed = snapshot.documents
+                            .mapNotNull(::toParticipant)
+                            .associateBy { it.uid }
+
+                        val merged = synchronized(lock) {
+                            latest[index] = parsed
+                            if (latest.any { it == null }) {
+                                null
+                            } else {
+                                latest.filterNotNull().fold(emptyMap<String, ParticipantProfile>()) { acc, map ->
+                                    acc + map
+                                }
+                            }
+                        }
+                        if (merged != null) trySend(merged)
+                    }
+            }
+
+            awaitClose { registrations.forEach { it.remove() } }
+        }
+    }
+
+    // Null for a document that cannot be read, so one bad profile never
+    // breaks a whole list.
+    private fun toParticipant(doc: DocumentSnapshot): ParticipantProfile? {
+        val profile = try {
+            doc.toObject(UserProfileDocument::class.java)
+        } catch (exception: RuntimeException) {
+            null
+        } ?: return null
+
+        return ParticipantProfile(
+            uid = doc.id,
+            displayName = profile.displayName,
+            username = profile.username,
+            photoUrl = profile.photoUrl?.takeIf {
+                it.startsWith("http://") || it.startsWith("https://")
+            }
+        )
+    }
+
+    private companion object {
+        const val MAX_WHERE_IN = 30
+    }
 }
+

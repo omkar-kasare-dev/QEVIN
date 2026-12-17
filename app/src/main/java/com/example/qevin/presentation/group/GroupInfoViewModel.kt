@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 data class GroupMemberRowUi(
     val uid: String,
     val name: String,
@@ -56,6 +58,7 @@ sealed interface GroupInfoEvent {
     data class Error(val message: String) : GroupInfoEvent
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class GroupInfoViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -73,7 +76,7 @@ class GroupInfoViewModel @Inject constructor(
     private val loading = MutableStateFlow(true)
     private val busy = MutableStateFlow(false)
     private val profiles = MutableStateFlow<Map<String, ParticipantProfile>>(emptyMap())
-    private val requested = mutableSetOf<String>()
+    private val watchedUids = MutableStateFlow<Set<String>>(emptySet())
 
     // While leaving, the listener is expected to fail (we lose read access).
     private var leaving = false
@@ -93,6 +96,22 @@ class GroupInfoViewModel @Inject constructor(
 
     init {
         observe()
+
+        // Keeps member names current. Lives as long as this screen's ViewModel.
+        viewModelScope.launch {
+            watchedUids
+                .flatMapLatest { uids ->
+                    if (uids.isEmpty()) {
+                        emptyFlow()
+                    } else {
+                        profileRepository.observeParticipantProfiles(uids)
+                            .catch { error ->
+                                if (!leaving) Log.w(TAG, "Member profile listener failed", error)
+                            }
+                    }
+                }
+                .collect { fetched -> profiles.update { it + fetched } }
+        }
     }
 
     private fun observe() {
@@ -120,21 +139,7 @@ class GroupInfoViewModel @Inject constructor(
     }
 
     private fun loadProfiles(group: Conversation) {
-        val missing = group.participantIds.toSet() - requested
-        if (missing.isEmpty()) return
-
-        requested += missing
-
-        viewModelScope.launch {
-            profileRepository.getParticipantProfiles(missing)
-                .onSuccess { fetched ->
-                    profiles.update { it + fetched.associateBy { p -> p.uid } }
-                }
-                .onFailure { error ->
-                    Log.w(TAG, "Member profile fetch failed", error)
-                    requested -= missing
-                }
-        }
+        watchedUids.update { it + group.participantIds }
     }
 
     fun rename(newName: String) {

@@ -34,4 +34,10 @@ interface ProfileRepository {
 
     //----------
     suspend fun getParticipantProfiles(uids: Collection<String>): Result<List<ParticipantProfile>>
+
+    /**
+     * Live profiles for [uids], keyed by uid. A uid with no profile is absent.
+     * The flow throws on Firestore errors; collectors should use .catch.
+     */
+    fun observeParticipantProfiles(uids: Collection<String>): Flow<Map<String, ParticipantProfile>>
 }

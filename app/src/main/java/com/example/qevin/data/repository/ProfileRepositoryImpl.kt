@@ -8,6 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Singleton
 class ProfileRepositoryImpl @Inject constructor(
@@ -72,4 +73,10 @@ class ProfileRepositoryImpl @Inject constructor(
     ): Result<List<ParticipantProfile>> = safeResult {
         dataSource.getParticipantProfiles(uids)
     }
+
+
+    override fun observeParticipantProfiles(
+        uids: Collection<String>
+    ): Flow<Map<String, ParticipantProfile>> =
+        dataSource.observeParticipantProfiles(uids).distinctUntilChanged()
 }

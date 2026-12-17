@@ -61,6 +61,7 @@ import com.example.qevin.domain.repository.HiddenMessageRepository
 import com.example.qevin.domain.model.KeyStatus
 import com.example.qevin.domain.repository.EncryptionKeyRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.emptyFlow
 /**
  * What the conversation header needs. [title] is null while it is still
  * loading, or when the ID is a local sample (not a real conversation); the
@@ -179,8 +180,15 @@ class ConversationViewModel @Inject constructor(
     private val currentConversation = MutableStateFlow<Conversation?>(null)
 
     // uid -> display name, for labelling received messages in groups.
-    private val senderNames = MutableStateFlow<Map<String, String>>(emptyMap())
+
     private val requestedSenders = mutableSetOf<String>()
+
+    // uid -> display name, for labelling messages and notices. Live: a rename
+    // shows up without reopening the chat.
+    private val senderNames = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    // Whose names are being watched. Only grows while the chat is open.
+    private val watchedNameUids = MutableStateFlow<Set<String>>(emptySet())
 
     // --- Pagination state -------------------------------------------------
 
@@ -205,6 +213,29 @@ class ConversationViewModel @Inject constructor(
     init {
         // Also started from Home. Repeated calls are ignored.
         outboxRepository.start()
+
+        // Keeps senderNames current. Lives as long as this screen's ViewModel.
+        viewModelScope.launch {
+            watchedNameUids
+                .flatMapLatest { uids ->
+                    if (uids.isEmpty()) {
+                        emptyFlow()
+                    } else {
+                        profileRepository.observeParticipantProfiles(uids)
+                            .map { fetched -> uids to fetched }
+                            .catch { error -> Log.w(TAG, "Name listener failed", error) }
+                    }
+                }
+                .collect { (uids, fetched) ->
+                    senderNames.update { current ->
+                        // Members without a profile still get a label. A known
+                        // name is never replaced by a blank one.
+                        current + uids.associateWith { id ->
+                            fetched[id]?.let(::nameOf) ?: current[id] ?: UNKNOWN_NAME
+                        }
+                    }
+                }
+        }
     }
 
     val olderState: StateFlow<OlderState> = combine(
@@ -720,6 +751,10 @@ class ConversationViewModel @Inject constructor(
      * System messages name people who may not be in the group any more (a
      * removed member), so their profiles are fetched here, once each.
      */
+    /**
+     * System messages name people who may not be in the group any more (a
+     * removed member), so their names are watched too.
+     */
     private fun requestSystemNames(messages: Collection<Message>, uid: String) {
         val ids = messages.asSequence()
             .filter { it.type == MessageType.SYSTEM }
@@ -728,23 +763,7 @@ class ConversationViewModel @Inject constructor(
             .filter { it.isNotBlank() && it != uid }
             .toSet()
 
-        val missing = ids - requestedSenders
-        if (missing.isEmpty()) return
-
-        requestedSenders += missing
-
-        viewModelScope.launch {
-            profileRepository.getParticipantProfiles(missing)
-                .onSuccess { fetched ->
-                    val names = missing.associateWith { UNKNOWN_NAME } +
-                            fetched.associate { it.uid to nameOf(it) }
-                    senderNames.update { it + names }
-                }
-                .onFailure { error ->
-                    Log.w(TAG, "System message profile fetch failed", error)
-                    requestedSenders -= missing
-                }
-        }
+        if (ids.isNotEmpty()) watchedNameUids.update { it + ids }
     }
 
     /**
@@ -778,29 +797,12 @@ class ConversationViewModel @Inject constructor(
             .format(Instant.ofEpochMilli(epochMillis))
 
     /** Fetches each member's profile once, in the background. */
+    /** Watches each other member's name, so received messages can be labelled. */
     private fun loadSenderNames(uid: String, conversation: Conversation) {
-        val missing = conversation.participantIds
-            .filter { it != uid }
-            .toSet() - requestedSenders
-
-        if (missing.isEmpty()) return
-
-        requestedSenders += missing
-
-        viewModelScope.launch {
-            profileRepository.getParticipantProfiles(missing)
-                .onSuccess { fetched ->
-                    // Members without a profile still get a label.
-                    val names = missing.associateWith { UNKNOWN_NAME } +
-                            fetched.associate { it.uid to nameOf(it) }
-                    senderNames.update { it + names }
-                }
-                .onFailure { error ->
-                    Log.w(TAG, "Member profile fetch failed", error)
-                    requestedSenders -= missing
-                }
-        }
+        val others = conversation.participantIds.filter { it != uid }
+        if (others.isNotEmpty()) watchedNameUids.update { it + others }
     }
+
 
     private fun nameOf(profile: ParticipantProfile): String =
         profile.displayName.takeIf { it.isNotBlank() }
@@ -861,19 +863,13 @@ class ConversationViewModel @Inject constructor(
     private fun profileFlow(otherUid: String?): Flow<Lookup<ParticipantProfile>> {
         if (otherUid == null) return flowOf(Lookup<ParticipantProfile>(done = true))
 
-        return flow {
-            emit(Lookup<ParticipantProfile>(done = false))
-
-            val result = profileRepository.getParticipantProfiles(setOf(otherUid))
-            result.exceptionOrNull()?.let { Log.w(TAG, "Profile fetch failed", it) }
-
-            emit(
-                Lookup(
-                    done = true,
-                    value = result.getOrNull()?.firstOrNull()
-                )
-            )
-        }
+        return profileRepository.observeParticipantProfiles(setOf(otherUid))
+            .map { profiles -> Lookup(done = true, value = profiles[otherUid]) }
+            .catch { error ->
+                Log.w(TAG, "Profile listener failed", error)
+                emit(Lookup<ParticipantProfile>(done = true))
+            }
+            .onStart { emit(Lookup<ParticipantProfile>(done = false)) }
     }
 
     private fun presenceFlow(otherUid: String?): Flow<Map<String, Boolean>> =
