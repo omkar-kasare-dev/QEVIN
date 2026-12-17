@@ -61,10 +61,7 @@ class EncryptionKeyRepositoryImpl @Inject constructor(
     override suspend fun confirmReset(uid: String) = mutex.withLock {
         _status.value = KeyStatus.Working
         _status.value = try {
-            val key = withContext(Dispatchers.IO) {
-                keyStore.delete(uid)
-                keyStore.generate(uid)
-            }
+            val key = withContext(Dispatchers.IO) { keyStore.reset(uid) }
             remote.replace(uid, key.base64, key.fingerprint)
             KeyStatus.Ready(key.fingerprint)
         } catch (exception: CancellationException) {

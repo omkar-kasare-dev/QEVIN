@@ -11,6 +11,7 @@ import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.hybrid.HybridConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import com.google.crypto.tink.proto.KeyTemplate
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -123,6 +124,40 @@ class TinkKeysetStore @Inject constructor(
         return publicKeyOf(handle).also { publicKeys[uid] = it }
     }
 
+    /**
+     * Makes a new key the primary one. If the existing keyset can still be
+     * opened and has room, the old private keys are KEPT, so earlier messages
+     * stay readable. Otherwise a fresh keyset replaces it (old messages become
+     * unreadable). Call only after explicit user confirmation.
+     */
+    fun reset(uid: String): LocalPublicKey {
+        registered
+        val name = keysetName(uid)
+
+        if (prefs.contains(name)) {
+            try {
+                forget(uid)
+                val manager = AndroidKeysetManager.Builder()
+                    .withSharedPref(context, name, PREFS_FILE)
+                    .withMasterKeyUri(MASTER_KEY_URI)
+                    .build()
+
+                if (manager.keysetHandle.size() < MAX_KEYS) {
+                    manager.rotate(KeyTemplates.get(KEY_TEMPLATE) as KeyTemplate?)
+                    return publicKeyOf(manager.keysetHandle).also { publicKeys[uid] = it }
+                }
+            } catch (exception: GeneralSecurityException) {
+                Log.w(TAG, "Key rotation failed: ${exception.javaClass.simpleName}")
+            } catch (exception: IOException) {
+                Log.w(TAG, "Key rotation failed: ${exception.javaClass.simpleName}")
+            }
+        }
+
+        // Missing, unreadable or full: start fresh.
+        delete(uid)
+        return generate(uid)
+    }
+
     fun delete(uid: String) {
         forget(uid)
         prefs.edit().remove(keysetName(uid)).commit()
@@ -170,5 +205,6 @@ class TinkKeysetStore @Inject constructor(
         const val KEY_TEMPLATE = "DHKEM_X25519_HKDF_SHA256_HKDF_SHA256_AES_128_GCM"
         const val LOAD_ATTEMPTS = 2
         const val RETRY_DELAY_MS = 300L
+        const val MAX_KEYS = 16
     }
 }

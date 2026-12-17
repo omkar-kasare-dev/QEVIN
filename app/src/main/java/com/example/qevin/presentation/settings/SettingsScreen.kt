@@ -38,9 +38,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.qevin.core.designsystem.color.QevinColors
-
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 @Composable
-fun SettingsScreen(onBackClick: () -> Unit = {}) {
+fun SettingsScreen(
+    onBackClick: () -> Unit = {}
+) {
+
+    var showEncryption by remember { mutableStateOf(false) }
+
+
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -73,11 +83,15 @@ fun SettingsScreen(onBackClick: () -> Unit = {}) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                SettingsItem(icon = Icons.Outlined.Lock, title = "Account & Privacy") {}
+                SettingsItem(icon = Icons.Outlined.Lock, title = "Account & Privacy") { showEncryption = true }
                 SettingsItem(icon = Icons.Outlined.Notifications, title = "Notifications & Sounds") {}
                 SettingsItem(icon = Icons.Outlined.Palette, title = "Appearance (Dark Theme)") {}
                 SettingsItem(icon = Icons.Outlined.HelpOutline, title = "Help & Support") {}
             }
+        }
+
+        if (showEncryption) {
+            EncryptionSettingsDialog(onDismiss = { showEncryption = false })
         }
     }
 }

@@ -34,17 +34,17 @@ fun EncryptionResetDialogHost(
     )
 }
 
-private fun messageFor(reason: ResetReason): String {
-    val cause = when (reason) {
-        ResetReason.LOCAL_KEY_MISSING ->
-            "This account already has an encryption key, but this device does not have its private key (for example after a reinstall or on a new phone)."
-        ResetReason.LOCAL_KEY_UNREADABLE ->
-            "This device can no longer open its encryption key."
-        ResetReason.SERVER_KEY_DIFFERS ->
-            "The encryption key published for this account is different from the one on this device."
-    }
-    return cause +
-            " To use encrypted chats here, a new key must be created. " +
-            "Messages encrypted for the old key will not be readable on this device, " +
-            "and any other device using the old key will stop working."
+private fun messageFor(reason: ResetReason): String = when (reason) {
+    ResetReason.LOCAL_KEY_MISSING ->
+        "This account already has an encryption key, but this device does not have its private key (for example after a reinstall or on a new phone). " +
+                "To use encrypted chats here, a new key must be created. Messages encrypted for the old key can't be read on this device, " +
+                "and any other device using the old key will stop working."
+    ResetReason.LOCAL_KEY_UNREADABLE ->
+        "This device can no longer open its encryption key. " +
+                "To use encrypted chats here, a new key must be created. Messages encrypted for the old key can't be read on this device, " +
+                "and any other device using the old key will stop working."
+    ResetReason.SERVER_KEY_DIFFERS ->
+        "The encryption key published for this account is different from the one on this device. " +
+                "A new key will be created here and published. This device keeps its old key, so earlier messages stay readable, " +
+                "and any other device using the published key will stop working."
 }
