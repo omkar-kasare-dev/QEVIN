@@ -3,10 +3,13 @@ package com.example.qevin.presentation.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.qevin.core.designsystem.color.QevinColors
 import com.example.qevin.domain.model.KeyFailure
 import com.example.qevin.domain.model.KeyStatus
+import com.example.qevin.presentation.security.BackupPassphraseDialog
 
 @Composable
 fun EncryptionSettingsDialog(
@@ -27,7 +31,19 @@ fun EncryptionSettingsDialog(
     viewModel: EncryptionSettingsViewModel = hiltViewModel()
 ) {
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val backup by viewModel.backup.collectAsStateWithLifecycle()
     var confirming by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { viewModel.refresh() }
+
+    // Close the passphrase dialog once the backup was saved.
+    LaunchedEffect(backup.savedJustNow) {
+        if (backup.savedJustNow) {
+            showBackup = false
+            viewModel.consumeSaved()
+        }
+    }
 
     if (confirming) {
         AlertDialog(
@@ -45,6 +61,19 @@ fun EncryptionSettingsDialog(
                 TextButton(onClick = { confirming = false }) {
                     Text("Cancel", color = QevinColors.Lavender)
                 }
+            }
+        )
+        return
+    }
+
+    if (showBackup) {
+        BackupPassphraseDialog(
+            isSaving = backup.isSaving,
+            error = backup.error,
+            onSave = viewModel::saveBackup,
+            onCancel = {
+                showBackup = false
+                viewModel.clearError()
             }
         )
         return
@@ -70,8 +99,9 @@ fun EncryptionSettingsDialog(
         containerColor = QevinColors.Surface,
         title = { Text("Encryption", color = QevinColors.TextPrimary) },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(summary, color = QevinColors.TextSecondary, fontSize = 14.sp)
+
                 if (current is KeyStatus.Ready) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("Your key fingerprint", color = QevinColors.TextPrimary, fontSize = 13.sp)
@@ -82,6 +112,35 @@ fun EncryptionSettingsDialog(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp
                     )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Key backup", color = QevinColors.TextPrimary, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = when (backup.status) {
+                        BackupStatus.CHECKING -> "Checking your backup…"
+                        BackupStatus.NONE ->
+                            "No backup. If you reinstall or lose this phone, your old messages can't be recovered."
+                        BackupStatus.UP_TO_DATE -> "Your backup is up to date."
+                        BackupStatus.OUT_OF_DATE ->
+                            "Your backup is out of date. Update it so it includes your current key."
+                        BackupStatus.UNAVAILABLE -> "Couldn't check your backup."
+                    },
+                    color = QevinColors.TextSecondary,
+                    fontSize = 13.sp
+                )
+
+                if (current is KeyStatus.Ready) {
+                    TextButton(onClick = {
+                        viewModel.clearError()
+                        showBackup = true
+                    }) {
+                        Text(
+                            text = if (backup.status == BackupStatus.NONE) "Back up keys…" else "Update backup…",
+                            color = QevinColors.Lavender
+                        )
+                    }
                 }
             }
         },
@@ -116,4 +175,5 @@ private const val RESET_WARNING =
             "If this device's current key still works, it is kept, so earlier messages stay readable. " +
             "If it can't be opened, messages encrypted for it can no longer be read. " +
             "Any other device using the old key will stop working. " +
+            "Your key backup, if you have one, will be out of date until you update it. " +
             "Only reset if you have a reason to."

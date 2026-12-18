@@ -20,7 +20,10 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
+import com.google.crypto.tink.integration.android.SharedPrefKeysetWriter
+import com.google.crypto.tink.subtle.AesGcmJce
+import com.google.crypto.tink.subtle.Random
 object KeyFingerprint {
     fun of(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -158,6 +161,85 @@ class TinkKeysetStore @Inject constructor(
         return generate(uid)
     }
 
+    /** Encrypts the whole local keyset (retired keys included) under [passphrase]. */
+    fun exportBackup(uid: String, passphrase: CharArray): BackupMaterial {
+        registered
+        val name = keysetName(uid)
+        check(prefs.contains(name)) { "No local keyset." }
+
+        val handle = open(name, allowCreate = false)
+        val salt = Random.randBytes(BackupFormat.SALT_BYTES)
+        val key = BackupKdf.derive(passphrase, salt, BackupFormat.ITERATIONS)
+        try {
+            val aad = backupAad(uid)
+            val sealed = TinkProtoKeysetFormat.serializeEncryptedKeyset(handle, AesGcmJce(key), aad)
+            val fingerprint = publicKeyOf(handle).fingerprint
+
+            // Proves the backup opens before anything is uploaded.
+            val reopened = TinkProtoKeysetFormat.parseEncryptedKeyset(sealed, AesGcmJce(key), aad)
+            check(publicKeyOf(reopened).fingerprint == fingerprint) {
+                "Backup verification failed."
+            }
+
+            return BackupMaterial(salt, BackupFormat.ITERATIONS, sealed, fingerprint)
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    /**
+     * Opens a backup and installs it as this user's local keyset, replacing
+     * whatever (unusable) keyset is there. A wrong passphrase or damaged
+     * backup returns [ImportResult.WrongPassphrase] and changes nothing.
+     */
+    fun importBackup(
+        uid: String,
+        salt: ByteArray,
+        iterations: Int,
+        ciphertext: ByteArray,
+        passphrase: CharArray
+    ): ImportResult {
+        registered
+        val key = BackupKdf.derive(passphrase, salt, iterations)
+        val handle = try {
+            TinkProtoKeysetFormat.parseEncryptedKeyset(ciphertext, AesGcmJce(key), backupAad(uid))
+        } catch (exception: GeneralSecurityException) {
+            return ImportResult.WrongPassphrase
+        } finally {
+            key.fill(0)
+        }
+
+        selfTest(handle) // throws if the keyset cannot be used
+        install(uid, handle)
+        return ImportResult.Installed
+    }
+
+    private fun install(uid: String, handle: KeysetHandle) {
+        val name = keysetName(uid)
+        forget(uid)
+
+        // Makes sure the Keystore master key exists without ever replacing an
+        // existing one: AndroidKeysetManager only creates a missing key. The
+        // throwaway keyset it writes is removed again straight away.
+        AndroidKeysetManager.Builder()
+            .withSharedPref(context, MASTER_PROBE_NAME, PREFS_FILE)
+            .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+            .withMasterKeyUri(MASTER_KEY_URI)
+            .build()
+        prefs.edit().remove(MASTER_PROBE_NAME).commit()
+
+        val masterAead = AndroidKeystoreKmsClient().getAead(MASTER_KEY_URI)
+
+        prefs.edit().remove(name).commit()
+        handle.write(SharedPrefKeysetWriter(context, name, PREFS_FILE), masterAead)
+
+        // It must read back before success is reported.
+        publicKeyOf(open(name, allowCreate = false))
+    }
+
+    private fun backupAad(uid: String): ByteArray =
+        "qevin-e2ee-backup-v1|$uid".toByteArray(Charsets.UTF_8)
+
     fun delete(uid: String) {
         forget(uid)
         prefs.edit().remove(keysetName(uid)).commit()
@@ -206,5 +288,7 @@ class TinkKeysetStore @Inject constructor(
         const val LOAD_ATTEMPTS = 2
         const val RETRY_DELAY_MS = 300L
         const val MAX_KEYS = 16
+
+        const val MASTER_PROBE_NAME = "master_key_probe"
     }
 }

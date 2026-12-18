@@ -23,4 +23,7 @@ interface EncryptionKeyRepository {
 
     /** Forgets the in-memory state (sign-out). Keys on disk are kept. */
     fun clear()
+
+    /** Checks the key again even if it was already settled (for example after a restore). */
+    suspend fun reevaluate(uid: String)
 }

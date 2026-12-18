@@ -39,10 +39,16 @@ class EncryptionKeyRepositoryImpl @Inject constructor(
     private val mutex = Mutex()
     private var settledUid: String? = null
 
-    override suspend fun ensureKeys(uid: String) = mutex.withLock {
+    override suspend fun ensureKeys(uid: String) = runCheck(uid, force = false)
+
+    override suspend fun reevaluate(uid: String) = runCheck(uid, force = true)
+
+    private suspend fun runCheck(uid: String, force: Boolean) = mutex.withLock {
         // Ready and ResetRequired are settled for this user; Failed is retried.
         val current = _status.value
-        if (settledUid == uid && (current is KeyStatus.Ready || current is KeyStatus.ResetRequired)) {
+        if (!force && settledUid == uid &&
+            (current is KeyStatus.Ready || current is KeyStatus.ResetRequired)
+        ) {
             return@withLock
         }
 
