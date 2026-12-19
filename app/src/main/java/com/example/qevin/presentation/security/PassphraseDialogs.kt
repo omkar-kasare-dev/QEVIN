@@ -76,7 +76,7 @@ fun RestorePassphraseDialog(
                 )
                 if (isWorking) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Restoring… this can take a few seconds.", fontSize = 13.sp)
+                    Text("Restoring… this can take up to a minute. Please keep QEVIN open.", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
@@ -157,7 +157,7 @@ fun BackupPassphraseDialog(
                 )
                 if (isSaving) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Saving… this can take a few seconds.", fontSize = 13.sp)
+                    Text("Saving… this can take up to a minute. Please keep QEVIN open.", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 }

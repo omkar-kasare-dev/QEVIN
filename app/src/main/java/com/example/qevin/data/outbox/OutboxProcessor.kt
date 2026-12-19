@@ -23,7 +23,11 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import com.example.qevin.domain.crypto.MembersWithoutKeysException
+import com.example.qevin.domain.crypto.RecipientKeyInvalidException
+import com.example.qevin.domain.crypto.RecipientKeyMissingException
+import com.example.qevin.domain.crypto.UnsupportedConversationException
+import com.example.qevin.domain.model.OutboxFailureReason
 /**
  * Sends queued messages in order, retrying transient failures with backoff.
  * Lives as long as the app process. Call [start] from any screen; repeated
@@ -132,7 +136,7 @@ class OutboxProcessor @Inject constructor(
                 LocalTextResult.Unrecoverable -> {
                     // Corrupt or its key is gone: a retry cannot fix it.
                     Log.e(TAG, "Queued message cannot be read; marking failed")
-                    dao.markFailed(message.localId)
+                    dao.markFailed(message.localId, OutboxFailureReason.UNREADABLE_LOCALLY.name)
                     continue
                 }
                 LocalTextResult.Unavailable -> {
@@ -162,7 +166,7 @@ class OutboxProcessor @Inject constructor(
                         needsRetry = true
                     } else {
                         Log.e(TAG, "Send rejected", error)
-                        dao.markFailed(message.localId)
+                        dao.markFailed(message.localId, failureReasonOf(error).name)
                     }
                 }
         }
@@ -210,6 +214,19 @@ class OutboxProcessor @Inject constructor(
             null -> error is IOException
             else -> false
         }
+
+
+
+    /** Why a message was rejected for good. Shown to the user, so it names no content. */
+    private fun failureReasonOf(error: Throwable): OutboxFailureReason = when {
+        error is RecipientKeyMissingException -> OutboxFailureReason.RECIPIENT_NO_KEY
+        error is MembersWithoutKeysException -> OutboxFailureReason.MEMBERS_NO_KEY
+        error is RecipientKeyInvalidException -> OutboxFailureReason.RECIPIENT_KEY_INVALID
+        error is UnsupportedConversationException -> OutboxFailureReason.UNSUPPORTED
+        (error as? FirebaseFirestoreException)?.code ==
+                FirebaseFirestoreException.Code.PERMISSION_DENIED -> OutboxFailureReason.NOT_ALLOWED
+        else -> OutboxFailureReason.UNKNOWN
+    }
 
     private companion object {
         const val TAG = "QEVIN_OUTBOX"

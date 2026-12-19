@@ -62,6 +62,8 @@ import com.example.qevin.domain.model.KeyStatus
 import com.example.qevin.domain.repository.EncryptionKeyRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emptyFlow
+import com.example.qevin.domain.model.OutboxFailureReason
+
 /**
  * What the conversation header needs. [title] is null while it is still
  * loading, or when the ID is a local sample (not a real conversation); the
@@ -105,7 +107,9 @@ data class MessageUiModel(
     // Any confirmed message can be removed from your own view.
     val canHideForMe: Boolean = false,
     // A notice such as "Asha added Ravi". Shown centred, with no bubble or ticks.
-    val isSystem: Boolean = false
+    val isSystem: Boolean = false,
+    // Why a message you sent could not be sent. Null unless it failed.
+    val failureText: String? = null
 )
 
 /** One row of the chat list: a day header or a message bubble. */
@@ -605,8 +609,26 @@ class ConversationViewModel @Inject constructor(
             OutboxStatus.FAILED -> MessageStatus.FAILED
             OutboxStatus.SENT -> MessageStatus.SENT
             OutboxStatus.QUEUED -> MessageStatus.PENDING
-        }
+        },
+        failureText = if (status == OutboxStatus.FAILED) failureTextFor(failureReason) else null
     )
+
+    private fun failureTextFor(reason: OutboxFailureReason?): String = when (reason) {
+        OutboxFailureReason.RECIPIENT_NO_KEY ->
+            "They haven't set up encryption yet. Ask them to open QEVIN, then tap Retry."
+        OutboxFailureReason.MEMBERS_NO_KEY ->
+            "Some members haven't set up encryption yet. Ask them to open QEVIN, then tap Retry."
+        OutboxFailureReason.RECIPIENT_KEY_INVALID ->
+            "Their encryption key can't be used. Ask them to reset encryption in Settings, then tap Retry."
+        OutboxFailureReason.NOT_ALLOWED ->
+            "You can't send to this chat anymore."
+        OutboxFailureReason.UNSUPPORTED ->
+            "Messages can't be sent in this chat."
+        OutboxFailureReason.UNREADABLE_LOCALLY ->
+            "This message can't be read on this device any more. Discard it and write it again."
+        OutboxFailureReason.UNKNOWN, null ->
+            "Something went wrong. Tap Retry, or discard the message."
+    }
 
     /** Keeps confirmed live messages, so they survive sliding out of the window. */
     private fun remember(live: List<Message>) {

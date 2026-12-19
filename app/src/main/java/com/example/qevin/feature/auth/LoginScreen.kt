@@ -32,6 +32,8 @@ import com.example.qevin.feature.auth.login.LoginViewModel
 import com.example.qevin.feature.compnents.QevinAuthBackground
 import com.example.qevin.feature.compnents.QevinAuthPillButton
 import com.example.qevin.feature.compnents.QevinBrandHeader
+import com.example.qevin.presentation.progress.QevinCircularSpinner
+import com.example.qevin.presentation.progress.QevinOrbitalLoader
 
 @Composable
 fun LoginScreen(
@@ -178,12 +180,16 @@ fun LoginScreen(
 
             if (uiState.isLoading) {
                 Spacer(modifier = Modifier.height(QevinSpacing.Default))
-
+/*
                 CircularProgressIndicator(
                     modifier = Modifier.size(24.dp),
                     color = QevinColors.Lavender,
                     strokeWidth = 2.dp
                 )
+
+ */
+
+                QevinOrbitalLoader(size = 80.dp, durationMs = 1500)
             }
 
             Spacer(modifier = Modifier.height(QevinSpacing.Large))

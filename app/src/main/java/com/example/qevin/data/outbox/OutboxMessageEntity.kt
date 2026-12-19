@@ -30,5 +30,7 @@ data class OutboxMessageEntity(
     val text: String,
     val createdAt: Long,
     val state: String,
-    val sentAt: Long? = null
+    val sentAt: Long? = null,
+    // Why a FAILED message could not be sent (an OutboxFailureReason name). Null otherwise.
+    val failureReason: String? = null
 )

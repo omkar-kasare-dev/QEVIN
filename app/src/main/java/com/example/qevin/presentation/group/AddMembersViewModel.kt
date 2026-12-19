@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
-
+import com.example.qevin.domain.crypto.MembersWithoutKeysException
 data class AddMembersUiState(
     val contactsLoading: Boolean = true,
     val candidates: List<GroupMemberUi> = emptyList(),
@@ -235,7 +235,18 @@ class AddMembersViewModel @Inject constructor(
                     Log.e(TAG, "Add members failed", error)
                     _uiState.update { it.copy(isAdding = false) }
                     _events.tryEmit(
-                        AddMembersEvent.Error("Couldn't add people. Check your connection.")
+                        AddMembersEvent.Error(
+                            if (error is MembersWithoutKeysException) {
+                                val count = error.uids.size
+                                if (count == 1) {
+                                    "1 person you picked hasn't set up encryption yet. Ask them to open QEVIN, then try again."
+                                } else {
+                                    "$count people you picked haven't set up encryption yet. Ask them to open QEVIN, then try again."
+                                }
+                            } else {
+                                "Couldn't add people. Check your connection."
+                            }
+                        )
                     )
                 }
         }

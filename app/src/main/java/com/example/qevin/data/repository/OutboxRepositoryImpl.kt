@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.map
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import com.example.qevin.domain.model.OutboxFailureReason
 @Singleton
 class OutboxRepositoryImpl @Inject constructor(
     private val dao: OutboxDao,
@@ -91,7 +91,17 @@ class OutboxRepositoryImpl @Inject constructor(
                 OutboxState.SENT -> OutboxStatus.SENT
                 else -> OutboxStatus.QUEUED
             },
-            sentAt = sentAt
+            sentAt = sentAt,
+            failureReason = if (state == OutboxState.FAILED) {
+                failureReason
+                    ?.let { name ->
+                        runCatching { OutboxFailureReason.valueOf(name) }
+                            .getOrDefault(OutboxFailureReason.UNKNOWN)
+                    }
+                    ?: OutboxFailureReason.UNKNOWN
+            } else {
+                null
+            }
         )
     }
 

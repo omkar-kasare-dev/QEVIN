@@ -9,6 +9,17 @@ enum class OutboxStatus {
     SENT
 }
 
+/** Why a message was rejected for good. Never contains message content. */
+enum class OutboxFailureReason {
+    RECIPIENT_NO_KEY,
+    MEMBERS_NO_KEY,
+    RECIPIENT_KEY_INVALID,
+    NOT_ALLOWED,
+    UNSUPPORTED,
+    UNREADABLE_LOCALLY,
+    UNKNOWN
+}
+
 /** A message you wrote that may not be on the server yet. */
 data class OutboxMessage(
     val localId: String,
@@ -17,5 +28,7 @@ data class OutboxMessage(
     val text: String,
     val createdAt: Long,
     val status: OutboxStatus,
-    val sentAt: Long? = null
+    val sentAt: Long? = null,
+    // Set only while [status] is FAILED.
+    val failureReason: OutboxFailureReason? = null
 )

@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "846a16d04a9903ed0951f7e6f42c7574",
+    "identityHash": "aace2b996b6910392968b62e7caf75a1",
     "entities": [
       {
         "tableName": "outbox_messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderUid` TEXT NOT NULL, `text` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `state` TEXT NOT NULL, `sentAt` INTEGER, PRIMARY KEY(`localId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderUid` TEXT NOT NULL, `text` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `state` TEXT NOT NULL, `sentAt` INTEGER, `failureReason` TEXT, PRIMARY KEY(`localId`))",
         "fields": [
           {
             "fieldPath": "localId",
@@ -48,6 +48,11 @@
             "fieldPath": "sentAt",
             "columnName": "sentAt",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "failureReason",
+            "columnName": "failureReason",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -118,7 +123,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '846a16d04a9903ed0951f7e6f42c7574')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aace2b996b6910392968b62e7caf75a1')"
     ]
   }
 }

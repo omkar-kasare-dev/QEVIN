@@ -29,10 +29,16 @@ interface OutboxDao {
     @Query("UPDATE outbox_messages SET state = 'SENT', sentAt = :now WHERE localId = :localId")
     suspend fun markSent(localId: String, now: Long)
 
-    @Query("UPDATE outbox_messages SET state = 'FAILED' WHERE localId = :localId")
-    suspend fun markFailed(localId: String)
+    @Query(
+        "UPDATE outbox_messages SET state = 'FAILED', failureReason = :reason " +
+                "WHERE localId = :localId"
+    )
+    suspend fun markFailed(localId: String, reason: String?)
 
-    @Query("UPDATE outbox_messages SET state = 'QUEUED' WHERE localId = :localId AND state = 'FAILED'")
+    @Query(
+        "UPDATE outbox_messages SET state = 'QUEUED', failureReason = NULL " +
+                "WHERE localId = :localId AND state = 'FAILED'"
+    )
     suspend fun requeue(localId: String)
 
     @Query("DELETE FROM outbox_messages WHERE localId = :localId AND state = 'FAILED'")

@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [OutboxMessageEntity::class, HiddenMessageEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class OutboxDatabase : RoomDatabase() {
