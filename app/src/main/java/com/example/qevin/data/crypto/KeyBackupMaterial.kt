@@ -1,6 +1,5 @@
 package com.example.qevin.data.crypto
 
-import com.example.qevin.data.crypto.BackupFormat.ITERATIONS
 import java.security.spec.KeySpec
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
@@ -14,15 +13,31 @@ object BackupFormat {
     const val SALT_BYTES = 16
 }
 
+/** What is needed to update a backup later without the password. Call [wipe] when done. */
+class BackupUnlock(val salt: ByteArray, val iterations: Int, val key: ByteArray) {
+    fun wipe() {
+        key.fill(0)
+    }
+}
+
+/** An encrypted backup ready to upload. It owns [key]: call [wipe] when done. */
 class BackupMaterial(
     val salt: ByteArray,
     val iterations: Int,
     val ciphertext: ByteArray,
-    val fingerprint: String
-)
+    val fingerprint: String,
+    val key: ByteArray
+) {
+    fun toUnlock() = BackupUnlock(salt, iterations, key)
+
+    fun wipe() {
+        key.fill(0)
+    }
+}
 
 sealed interface ImportResult {
-    data object Installed : ImportResult
+    /** The caller must wipe [unlock] when done. */
+    class Installed(val unlock: BackupUnlock) : ImportResult
     data object WrongPassphrase : ImportResult
 }
 

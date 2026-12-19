@@ -2,11 +2,16 @@ package com.example.qevin.data.repository
 
 import android.util.Log
 import com.example.qevin.data.crypto.BackupFormat
+import com.example.qevin.data.crypto.BackupMaterial
+import com.example.qevin.data.crypto.BackupUnlock
+import com.example.qevin.data.crypto.BackupUnlockStore
 import com.example.qevin.data.crypto.ImportResult
 import com.example.qevin.data.crypto.TinkKeysetStore
+import com.example.qevin.data.local.BackupReminderStore
 import com.example.qevin.data.remote.FirestoreKeyBackupDataSource
 import com.example.qevin.domain.model.BackupPassphrase
 import com.example.qevin.domain.model.BackupResult
+import com.example.qevin.domain.model.BackupSyncResult
 import com.example.qevin.domain.model.KeyBackupSummary
 import com.example.qevin.domain.model.KeyFailure
 import com.example.qevin.domain.model.KeyStatus
@@ -17,6 +22,10 @@ import com.example.qevin.domain.repository.KeyBackupRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,12 +38,21 @@ import javax.inject.Singleton
 @Singleton
 class KeyBackupRepositoryImpl @Inject constructor(
     private val keyStore: TinkKeysetStore,
+    private val unlockStore: BackupUnlockStore,
+    private val reminders: BackupReminderStore,
     private val remote: FirestoreKeyBackupDataSource,
     private val keyRepository: EncryptionKeyRepository
 ) : KeyBackupRepository {
 
     // One backup operation at a time.
     private val mutex = Mutex()
+
+    private val _revision = MutableStateFlow(0L)
+    override val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    private fun bump() {
+        _revision.update { it + 1 }
+    }
 
     override suspend fun fetchSummary(uid: String): Result<KeyBackupSummary?> =
         try {
@@ -52,21 +70,26 @@ class KeyBackupRepositoryImpl @Inject constructor(
 
     override suspend fun save(uid: String, passphrase: CharArray): BackupResult =
         mutex.withLock {
+            var material: BackupMaterial? = null
             try {
                 when {
                     !BackupPassphrase.isAcceptable(passphrase) -> BackupResult.WeakPassphrase
                     keyRepository.status.value !is KeyStatus.Ready -> BackupResult.KeyNotReady
                     else -> {
-                        val material = withContext(Dispatchers.IO) {
+                        val sealed = withContext(Dispatchers.IO) {
                             keyStore.exportBackup(uid, passphrase)
                         }
+                        material = sealed
+
                         remote.save(
                             uid = uid,
-                            salt = Base64.getEncoder().encodeToString(material.salt),
-                            iterations = material.iterations,
-                            ciphertext = Base64.getEncoder().encodeToString(material.ciphertext),
-                            fingerprint = material.fingerprint
+                            salt = Base64.getEncoder().encodeToString(sealed.salt),
+                            iterations = sealed.iterations,
+                            ciphertext = Base64.getEncoder().encodeToString(sealed.ciphertext),
+                            fingerprint = sealed.fingerprint
                         )
+                        rememberUnlock(uid, sealed.toUnlock())
+                        bump()
                         BackupResult.Saved
                     }
                 }
@@ -76,6 +99,7 @@ class KeyBackupRepositoryImpl @Inject constructor(
                 Log.w(TAG, "Backup failed: ${describe(exception)}")
                 BackupResult.Failed(classify(exception))
             } finally {
+                material?.wipe()
                 passphrase.fill('\u0000')
             }
         }
@@ -128,7 +152,19 @@ class KeyBackupRepositoryImpl @Inject constructor(
                 passphrase = passphrase
             )
         }
-        if (outcome == ImportResult.WrongPassphrase) return RestoreResult.WrongPassphrase
+
+        val installed = when (outcome) {
+            ImportResult.WrongPassphrase -> return RestoreResult.WrongPassphrase
+            is ImportResult.Installed -> outcome
+        }
+
+        // The user just typed the password, so automatic updates can be turned on.
+        try {
+            rememberUnlock(uid, installed.unlock)
+        } finally {
+            installed.unlock.wipe()
+        }
+        bump()
 
         // The restored key must match the published one to count as current.
         keyRepository.reevaluate(uid)
@@ -137,6 +173,103 @@ class KeyBackupRepositoryImpl @Inject constructor(
             is KeyStatus.ResetRequired -> RestoreResult.RestoredButOutdated
             is KeyStatus.Failed -> RestoreResult.Failed(after.failure)
             else -> RestoreResult.Failed(KeyFailure.UNKNOWN)
+        }
+    }
+
+    override suspend fun isAutoUpdateEnabled(uid: String): Boolean =
+        withContext(Dispatchers.IO) { unlockStore.isEnabled(uid) }
+
+    override suspend fun disableAutoUpdate(uid: String) {
+        withContext(Dispatchers.IO) { unlockStore.clear(uid) }
+        bump()
+    }
+
+    override suspend fun syncIfNeeded(uid: String): BackupSyncResult = mutex.withLock {
+        var unlock: BackupUnlock? = null
+        try {
+            when (val found = withContext(Dispatchers.IO) { unlockStore.load(uid) }) {
+                BackupUnlockStore.LoadResult.None ->
+                    return@withLock BackupSyncResult.NOT_ENABLED
+
+                BackupUnlockStore.LoadResult.Unreadable -> {
+                    // It can't be opened any more (for example the Keystore key was
+                    // replaced): the password is needed again.
+                    withContext(Dispatchers.IO) { unlockStore.clear(uid) }
+                    bump()
+                    return@withLock BackupSyncResult.NOT_ENABLED
+                }
+
+                is BackupUnlockStore.LoadResult.Found -> unlock = found.unlock
+            }
+            val current = unlock ?: return@withLock BackupSyncResult.NOT_ENABLED
+
+            if (keyRepository.status.value !is KeyStatus.Ready) {
+                return@withLock BackupSyncResult.KEY_NOT_READY
+            }
+            val local = (withContext(Dispatchers.IO) { keyStore.load(uid) }
+                    as? TinkKeysetStore.LoadResult.Found)?.key
+                ?: return@withLock BackupSyncResult.KEY_NOT_READY
+
+            val saltText = Base64.getEncoder().encodeToString(current.salt)
+            val document = remote.fetch(uid)
+            if (document != null) {
+                // Another device chose a new password: our stored key no longer fits.
+                if (document.salt != saltText) return@withLock passwordChangedElsewhere(uid)
+                if (document.fingerprint == local.fingerprint) {
+                    return@withLock BackupSyncResult.UP_TO_DATE
+                }
+            }
+
+            val material = withContext(Dispatchers.IO) {
+                keyStore.exportBackupWithKey(uid, current)
+            }
+            try {
+                val written = remote.updateKeepingSalt(
+                    uid = uid,
+                    salt = saltText,
+                    iterations = material.iterations,
+                    ciphertext = Base64.getEncoder().encodeToString(material.ciphertext),
+                    fingerprint = material.fingerprint
+                )
+                if (!written) return@withLock passwordChangedElsewhere(uid)
+            } finally {
+                material.wipe()
+            }
+
+            bump()
+            BackupSyncResult.UPDATED
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w(TAG, "Backup update failed: ${describe(exception)}")
+            BackupSyncResult.FAILED
+        } finally {
+            unlock?.wipe()
+        }
+    }
+
+    private suspend fun passwordChangedElsewhere(uid: String): BackupSyncResult {
+        withContext(Dispatchers.IO) { unlockStore.clear(uid) }
+        bump()
+        return BackupSyncResult.PASSWORD_CHANGED_ELSEWHERE
+    }
+
+    override suspend fun isReminderDue(uid: String): Boolean =
+        withContext(Dispatchers.IO) { reminders.isDue(uid) }
+
+    override suspend fun snoozeReminder(uid: String) {
+        withContext(Dispatchers.IO) { reminders.snooze(uid) }
+    }
+
+    /** Never fails the backup itself: without it, only automatic updates are unavailable. */
+    private suspend fun rememberUnlock(uid: String, unlock: BackupUnlock) {
+        try {
+            withContext(Dispatchers.IO) { unlockStore.save(uid, unlock) }
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w(TAG, "Could not turn on automatic updates: ${describe(exception)}")
+            withContext(Dispatchers.IO) { unlockStore.clear(uid) }
         }
     }
 

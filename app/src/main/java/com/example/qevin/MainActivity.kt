@@ -12,6 +12,7 @@ import android.util.Log
 import com.example.qevin.presentation.security.EncryptionResetDialogHost
 import com.google.firebase.FirebaseApp
 import android.view.WindowManager
+import com.example.qevin.presentation.security.BackupPromptHost
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
             QEVINTheme {
                 QevinApp()
                 EncryptionResetDialogHost()
+                BackupPromptHost()
             }
         }
     }

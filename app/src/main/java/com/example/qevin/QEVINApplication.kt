@@ -5,8 +5,11 @@ import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.qevin.data.outbox.NetworkMonitor
+import com.example.qevin.domain.model.KeyStatus
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.EncryptionKeyRepository
+import com.example.qevin.domain.repository.KeyBackupRepository
+import com.example.qevin.domain.repository.MessageRepository
 import com.example.qevin.domain.repository.PresenceRepository
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -19,15 +22,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.example.qevin.domain.repository.MessageRepository
+
 @HiltAndroidApp
 class QEVINApplication : Application() {
 
     @Inject lateinit var authRepository: AuthRepository
     @Inject lateinit var presenceRepository: PresenceRepository
     @Inject lateinit var encryptionKeyRepository: EncryptionKeyRepository
+    @Inject lateinit var keyBackupRepository: KeyBackupRepository
     @Inject lateinit var networkMonitor: NetworkMonitor
-
     @Inject lateinit var messageRepository: MessageRepository
 
     // Lives as long as the process. Main.immediate because lifecycle observers
@@ -72,6 +75,8 @@ class QEVINApplication : Application() {
      * Checks the signed-in user's encryption key whenever a user is signed in
      * and the device is online. It only creates a key for an account that has
      * none; replacing an existing key always needs the user's confirmation.
+     * Once the key is ready, the key backup (if automatic updates are on) is
+     * brought up to date.
      */
     private fun startEncryptionKeyBootstrap() {
         val signedInUid = authRepository.currentUser
@@ -96,6 +101,24 @@ class QEVINApplication : Application() {
                 .catch { Log.w("QEVIN_E2EE", "Key bootstrap failed", it) }
                 .collectLatest { uid ->
                     if (uid != null) encryptionKeyRepository.ensureKeys(uid)
+                }
+        }
+
+        // Keeps the backup current: runs when the key becomes ready or changes,
+        // and again when the connection returns.
+        appScope.launch {
+            combine(
+                signedInUid,
+                encryptionKeyRepository.status,
+                networkMonitor.isOnline
+            ) { uid, status, online ->
+                val fingerprint = (status as? KeyStatus.Ready)?.fingerprint
+                if (uid != null && fingerprint != null && online) uid to fingerprint else null
+            }
+                .distinctUntilChanged()
+                .catch { Log.w("QEVIN_E2EE", "Backup watcher failed", it) }
+                .collectLatest { ready ->
+                    if (ready != null) keyBackupRepository.syncIfNeeded(ready.first)
                 }
         }
     }

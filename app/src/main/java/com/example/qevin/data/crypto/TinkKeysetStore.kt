@@ -162,15 +162,38 @@ class TinkKeysetStore @Inject constructor(
     }
 
     /** Encrypts the whole local keyset (retired keys included) under [passphrase]. */
+    /**
+     * Encrypts the whole local keyset (retired keys included) under [passphrase].
+     * The caller must wipe the returned material.
+     */
     fun exportBackup(uid: String, passphrase: CharArray): BackupMaterial {
         registered
-        val name = keysetName(uid)
-        check(prefs.contains(name)) { "No local keyset." }
-
-        val handle = open(name, allowCreate = false)
+        check(prefs.contains(keysetName(uid))) { "No local keyset." }
         val salt = Random.randBytes(BackupFormat.SALT_BYTES)
         val key = BackupKdf.derive(passphrase, salt, BackupFormat.ITERATIONS)
+        return sealKeyset(uid, salt, BackupFormat.ITERATIONS, key)
+    }
+
+    /**
+     * Same, with a key derived earlier: no password and no slow step. Works on
+     * copies, so [unlock] stays usable. The caller must wipe the returned material.
+     */
+    fun exportBackupWithKey(uid: String, unlock: BackupUnlock): BackupMaterial {
+        registered
+        return sealKeyset(uid, unlock.salt.copyOf(), unlock.iterations, unlock.key.copyOf())
+    }
+
+    // Takes ownership of [key]: wiped on failure, handed to the result on success.
+    private fun sealKeyset(
+        uid: String,
+        salt: ByteArray,
+        iterations: Int,
+        key: ByteArray
+    ): BackupMaterial {
         try {
+            val name = keysetName(uid)
+            check(prefs.contains(name)) { "No local keyset." }
+            val handle = open(name, allowCreate = false)
             val aad = backupAad(uid)
             val sealed = TinkProtoKeysetFormat.serializeEncryptedKeyset(handle, AesGcmJce(key), aad)
             val fingerprint = publicKeyOf(handle).fingerprint
@@ -181,16 +204,18 @@ class TinkKeysetStore @Inject constructor(
                 "Backup verification failed."
             }
 
-            return BackupMaterial(salt, BackupFormat.ITERATIONS, sealed, fingerprint)
-        } finally {
+            return BackupMaterial(salt, iterations, sealed, fingerprint, key)
+        } catch (exception: Exception) {
             key.fill(0)
+            throw exception
         }
     }
 
     /**
      * Opens a backup and installs it as this user's local keyset, replacing
      * whatever (unusable) keyset is there. A wrong passphrase or damaged
-     * backup returns [ImportResult.WrongPassphrase] and changes nothing.
+     * backup returns [ImportResult.WrongPassphrase] and changes nothing. On
+     * success the caller must wipe the returned unlock.
      */
     fun importBackup(
         uid: String,
@@ -201,17 +226,21 @@ class TinkKeysetStore @Inject constructor(
     ): ImportResult {
         registered
         val key = BackupKdf.derive(passphrase, salt, iterations)
-        val handle = try {
-            TinkProtoKeysetFormat.parseEncryptedKeyset(ciphertext, AesGcmJce(key), backupAad(uid))
-        } catch (exception: GeneralSecurityException) {
-            return ImportResult.WrongPassphrase
-        } finally {
-            key.fill(0)
-        }
+        try {
+            val handle = try {
+                TinkProtoKeysetFormat.parseEncryptedKeyset(ciphertext, AesGcmJce(key), backupAad(uid))
+            } catch (exception: GeneralSecurityException) {
+                key.fill(0)
+                return ImportResult.WrongPassphrase
+            }
 
-        selfTest(handle) // throws if the keyset cannot be used
-        install(uid, handle)
-        return ImportResult.Installed
+            selfTest(handle) // throws if the keyset cannot be used
+            install(uid, handle)
+            return ImportResult.Installed(BackupUnlock(salt.copyOf(), iterations, key))
+        } catch (exception: Exception) {
+            key.fill(0)
+            throw exception
+        }
     }
 
     private fun install(uid: String, handle: KeysetHandle) {

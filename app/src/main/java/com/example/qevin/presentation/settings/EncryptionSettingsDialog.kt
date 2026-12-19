@@ -37,7 +37,7 @@ fun EncryptionSettingsDialog(
 
     LaunchedEffect(Unit) { viewModel.refresh() }
 
-    // Close the passphrase dialog once the backup was saved.
+    // Close the password dialog once the backup was saved.
     LaunchedEffect(backup.savedJustNow) {
         if (backup.savedJustNow) {
             showBackup = false
@@ -94,6 +94,9 @@ fun EncryptionSettingsDialog(
             }
     }
 
+    val hasBackup = backup.status == BackupStatus.UP_TO_DATE ||
+            backup.status == BackupStatus.OUT_OF_DATE
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = QevinColors.Surface,
@@ -124,12 +127,35 @@ fun EncryptionSettingsDialog(
                             "No backup. If you reinstall or lose this phone, your old messages can't be recovered."
                         BackupStatus.UP_TO_DATE -> "Your backup is up to date."
                         BackupStatus.OUT_OF_DATE ->
-                            "Your backup is out of date. Update it so it includes your current key."
+                            if (backup.autoUpdates) {
+                                "Your backup will be updated automatically."
+                            } else {
+                                "Your backup is out of date. Update it so it includes your current key."
+                            }
                         BackupStatus.UNAVAILABLE -> "Couldn't check your backup."
                     },
                     color = QevinColors.TextSecondary,
                     fontSize = 13.sp
                 )
+
+                if (backup.autoUpdates) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Automatic updates are on. QEVIN keeps your backup up to date for you.",
+                        color = QevinColors.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    TextButton(onClick = viewModel::turnOffAutomaticUpdates) {
+                        Text("Turn off automatic updates", color = QevinColors.Lavender)
+                    }
+                } else if (hasBackup) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Automatic updates are off. Choose \"Update backup…\" to turn them on again.",
+                        color = QevinColors.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
 
                 if (current is KeyStatus.Ready) {
                     TextButton(onClick = {
@@ -175,5 +201,5 @@ private const val RESET_WARNING =
             "If this device's current key still works, it is kept, so earlier messages stay readable. " +
             "If it can't be opened, messages encrypted for it can no longer be read. " +
             "Any other device using the old key will stop working. " +
-            "Your key backup, if you have one, will be out of date until you update it. " +
+            "If automatic backup updates are on, your backup updates by itself; otherwise it will be out of date until you update it. " +
             "Only reset if you have a reason to."

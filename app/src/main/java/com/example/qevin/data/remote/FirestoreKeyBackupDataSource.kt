@@ -66,6 +66,44 @@ class FirestoreKeyBackupDataSource @Inject constructor(
         }.await()
     }
 
+
+    /**
+     * Writes a new encrypted copy only if the stored backup still uses [salt]
+     * (or there is no backup). A different salt means the password was changed
+     * elsewhere: nothing is written and false is returned.
+     */
+    suspend fun updateKeepingSalt(
+        uid: String,
+        salt: String,
+        iterations: Int,
+        ciphertext: String,
+        fingerprint: String
+    ): Boolean {
+        val ref = reference(uid)
+        return firestore.runTransaction { transaction ->
+            val existing = transaction.get(ref)
+            if (existing.exists() && existing.getString("salt") != salt) {
+                return@runTransaction false
+            }
+
+            val fields = mapOf<String, Any>(
+                "v" to 1L,
+                "kdf" to "pbkdf2-hmac-sha256",
+                "iterations" to iterations.toLong(),
+                "salt" to salt,
+                "ct" to ciphertext,
+                "fingerprint" to fingerprint,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!existing.exists()) {
+                transaction.set(ref, fields + ("createdAt" to FieldValue.serverTimestamp()))
+            } else {
+                transaction.update(ref, fields)
+            }
+            true
+        }.await()
+    }
+
     private companion object {
         const val TAG = "QEVIN_E2EE"
     }

@@ -34,3 +34,13 @@ sealed interface RestoreResult {
     data object NotAllowed : RestoreResult
     data class Failed(val failure: KeyFailure) : RestoreResult
 }
+
+/** What the background backup update did. */
+enum class BackupSyncResult {
+    NOT_ENABLED,
+    UP_TO_DATE,
+    UPDATED,
+    PASSWORD_CHANGED_ELSEWHERE,
+    KEY_NOT_READY,
+    FAILED
+}

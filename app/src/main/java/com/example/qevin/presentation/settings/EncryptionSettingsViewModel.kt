@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -25,7 +26,9 @@ data class BackupUiState(
     val status: BackupStatus = BackupStatus.CHECKING,
     val isSaving: Boolean = false,
     val error: String? = null,
-    val savedJustNow: Boolean = false
+    val savedJustNow: Boolean = false,
+    // QEVIN updates the backup by itself after key changes.
+    val autoUpdates: Boolean = false
 )
 
 @HiltViewModel
@@ -51,10 +54,11 @@ class EncryptionSettingsViewModel @Inject constructor(
 
     private val summary = MutableStateFlow(Summary())
     private val action = MutableStateFlow(Action())
+    private val auto = MutableStateFlow(false)
 
     val backup: StateFlow<BackupUiState> = combine(
-        summary, repository.status, action
-    ) { s, key, a ->
+        summary, repository.status, action, auto
+    ) { s, key, a, isAuto ->
         val state = when {
             s.failed -> BackupStatus.UNAVAILABLE
             !s.loaded -> BackupStatus.CHECKING
@@ -63,14 +67,21 @@ class EncryptionSettingsViewModel @Inject constructor(
             key is KeyStatus.Ready && key.fingerprint == s.fingerprint -> BackupStatus.UP_TO_DATE
             else -> BackupStatus.OUT_OF_DATE
         }
-        BackupUiState(state, a.isSaving, a.error, a.saved)
+        BackupUiState(state, a.isSaving, a.error, a.saved, isAuto)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupUiState())
 
-    /** Reads the stored backup's summary. Call when the dialog opens. */
+    init {
+        // The backup or the automatic-update setting changed (also in the background).
+        viewModelScope.launch {
+            backupRepository.revision.drop(1).collect { refresh() }
+        }
+    }
+
+    /** Reads the stored backup's summary and the automatic-update setting. */
     fun refresh() {
         viewModelScope.launch {
             val uid = authRepository.currentUser.first()?.id ?: return@launch
-            summary.value = Summary()
+            auto.value = backupRepository.isAutoUpdateEnabled(uid)
             backupRepository.fetchSummary(uid)
                 .onSuccess { found ->
                     summary.value = Summary(loaded = true, fingerprint = found?.fingerprint)
@@ -95,10 +106,7 @@ class EncryptionSettingsViewModel @Inject constructor(
             }
 
             when (val result = backupRepository.save(uid, passphrase.toCharArray())) {
-                BackupResult.Saved -> {
-                    action.value = Action(saved = true)
-                    refresh()
-                }
+                BackupResult.Saved -> action.value = Action(saved = true)
                 BackupResult.WeakPassphrase ->
                     action.value = Action(error = "Please choose a longer, less repetitive password.")
                 BackupResult.KeyNotReady ->
@@ -112,6 +120,13 @@ class EncryptionSettingsViewModel @Inject constructor(
                         }
                     )
             }
+        }
+    }
+
+    fun turnOffAutomaticUpdates() {
+        viewModelScope.launch {
+            val uid = authRepository.currentUser.first()?.id ?: return@launch
+            backupRepository.disableAutoUpdate(uid)
         }
     }
 
