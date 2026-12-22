@@ -1157,7 +1157,9 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.qevin.presentation.progress.QevinMessageWave
-
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.example.qevin.presentation.security.SafetyNumberDialog
 
 @Composable
 fun ConversationScreen(
@@ -1229,6 +1231,16 @@ fun ConversationScreen(
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    //---------------------------------------------------
+    var showVerify by remember(conversationId) { mutableStateOf(false) }
+
+    if (showVerify) {
+        SafetyNumberDialog(
+            contactName = contactName,
+            onDismiss = { showVerify = false }
         )
     }
 
@@ -1331,7 +1343,8 @@ fun ConversationScreen(
                     onBackClick = onBackClick,
                     onVoiceCallClick = onVoiceCallClick,
                     onVideoCallClick = onVideoCallClick,
-                    onMoreClick = { if (uiState.isGroup && !isRemoved) onMoreClick() }
+                    onMoreClick = { if (uiState.isGroup && !isRemoved) onMoreClick() },
+                    onVerifyClick = { showVerify = true }
                 )
             },
             bottomBar = {
@@ -1480,7 +1493,8 @@ private fun ChatHeader(
     onBackClick: () -> Unit,
     onVoiceCallClick: () -> Unit,
     onVideoCallClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    onVerifyClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1626,16 +1640,34 @@ private fun ChatHeader(
                 )
             }
 
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "More Options",
-                    tint = QevinColors.TextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+            var menuOpen by remember { mutableStateOf(false) }
+
+            Box {
+                IconButton(
+                    onClick = { if (isGroup) onMoreClick() else menuOpen = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "More Options",
+                        tint = QevinColors.TextPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = QevinColors.ElevatedSurface
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Verify encryption", color = QevinColors.TextPrimary) },
+                        onClick = {
+                            menuOpen = false
+                            onVerifyClick()
+                        }
+                    )
+                }
             }
         }
 
