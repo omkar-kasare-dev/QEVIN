@@ -7,6 +7,8 @@ import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.ParticipantProfile
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.UserSearchRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -23,6 +25,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
+import com.example.qevin.domain.repository.RecipientKeyCheckRepository
+import com.example.qevin.domain.repository.RecipientKeyStatus
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Shortest query that is searched. Shared with the screen. */
 internal const val MIN_QUERY_LENGTH = 2
@@ -36,23 +46,37 @@ data class UserSearchResultUi(
     val name: String,
     val initials: String,
     val username: String?,
-    val photoUrl: String?
+    val photoUrl: String?,
+    // True when the account has no name and no username yet.
+    val isProfileIncomplete: Boolean = false
+)
+
+data class RecipientPrompt(
+    val conversationId: String,
+    val name: String,
+    // True when their key exists but can't be used.
+    val isInvalidKey: Boolean
 )
 
 data class NewConversationUiState(
     val status: SearchStatus = SearchStatus.IDLE,
     val results: List<UserSearchResultUi> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    // False when trying again cannot help (for example, no permission).
+    val canRetry: Boolean = true
 )
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class NewConversationViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val userSearchRepository: UserSearchRepository
+    private val userSearchRepository: UserSearchRepository,
+    private val recipientKeyCheck: RecipientKeyCheckRepository
 ) : ViewModel() {
 
     private data class SearchInput(val query: String, val uid: String?)
+
+    private class SearchProblem(val message: String, val canRetry: Boolean)
 
     private val query = MutableStateFlow("")
     private val retryTrigger = MutableStateFlow(0)
@@ -87,6 +111,54 @@ class NewConversationViewModel @Inject constructor(
         retryTrigger.update { it + 1 }
     }
 
+    // --------------------------------------------------
+    // OPENING A RESULT (checks that they can receive encrypted messages)
+    // --------------------------------------------------
+
+    private val _prompt = MutableStateFlow<RecipientPrompt?>(null)
+    val prompt: StateFlow<RecipientPrompt?> = _prompt.asStateFlow()
+
+    private val _checking = MutableStateFlow(false)
+    val checking: StateFlow<Boolean> = _checking.asStateFlow()
+
+    private val _openChat = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val openChat: SharedFlow<String> = _openChat.asSharedFlow()
+
+    /** Call when a result is tapped. Opens the chat, or asks first if they can't receive yet. */
+    fun onResultTapped(result: UserSearchResultUi) {
+        if (_checking.value || _prompt.value != null) return
+        _checking.value = true
+
+        viewModelScope.launch {
+            val status = withTimeoutOrNull(KEY_CHECK_TIMEOUT_MS) {
+                recipientKeyCheck.check(result.uid)
+            } ?: RecipientKeyStatus.UNKNOWN
+            _checking.value = false
+
+            when (status) {
+                RecipientKeyStatus.MISSING, RecipientKeyStatus.INVALID ->
+                    _prompt.value = RecipientPrompt(
+                        conversationId = result.conversationId,
+                        name = result.name,
+                        isInvalidKey = status == RecipientKeyStatus.INVALID
+                    )
+                // If it can't be checked, open anyway: the check only warns.
+                RecipientKeyStatus.AVAILABLE, RecipientKeyStatus.UNKNOWN ->
+                    _openChat.tryEmit(result.conversationId)
+            }
+        }
+    }
+
+    fun confirmOpen() {
+        val shown = _prompt.value ?: return
+        _prompt.value = null
+        _openChat.tryEmit(shown.conversationId)
+    }
+
+    fun dismissPrompt() {
+        _prompt.value = null
+    }
+
     private fun search(input: SearchInput): Flow<NewConversationUiState> = flow {
         val uid = input.uid
 
@@ -102,12 +174,16 @@ class NewConversationViewModel @Inject constructor(
         val profiles = outcome.getOrNull()
 
         if (profiles == null) {
-            Log.w(TAG, "User search failed", outcome.exceptionOrNull())
+            val error = outcome.exceptionOrNull()
+            // Class name or Firestore code only: never the search text.
+            Log.w(TAG, "User search failed: ${describe(error)}")
+            val problem = problemFor(error)
             lastResults = emptyList()
             emit(
                 NewConversationUiState(
                     status = SearchStatus.ERROR,
-                    errorMessage = "Couldn't search right now. Check your connection."
+                    errorMessage = problem.message,
+                    canRetry = problem.canRetry
                 )
             )
             return@flow
@@ -124,23 +200,55 @@ class NewConversationViewModel @Inject constructor(
         )
     }
 
+    private fun problemFor(error: Throwable?): SearchProblem =
+        when ((error as? FirebaseFirestoreException)?.code) {
+            Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED -> SearchProblem(
+                "You seem to be offline. Check your connection and try again.",
+                canRetry = true
+            )
+            Code.PERMISSION_DENIED, Code.UNAUTHENTICATED -> SearchProblem(
+                "Search isn't available for your account right now. " +
+                        "Try signing out and back in.",
+                canRetry = false
+            )
+            Code.RESOURCE_EXHAUSTED -> SearchProblem(
+                "Search is busy right now. Please try again in a little while.",
+                canRetry = true
+            )
+            Code.FAILED_PRECONDITION -> SearchProblem(
+                "Search isn't available right now. Please try again later.",
+                canRetry = false
+            )
+            else -> SearchProblem(
+                "Couldn't search right now. Please try again.",
+                canRetry = true
+            )
+        }
+
+    private fun describe(error: Throwable?): String = when (error) {
+        null -> "unknown"
+        is FirebaseFirestoreException -> "Firestore ${error.code}"
+        else -> error.javaClass.simpleName
+    }
+
     private fun toUi(profile: ParticipantProfile, myUid: String): UserSearchResultUi? {
         // Fails only for yourself or a blank UID, which are never valid chats.
         val conversationId = runCatching {
             ConversationIds.direct(myUid, profile.uid)
         }.getOrNull() ?: return null
 
-        val name = profile.displayName.takeIf { it.isNotBlank() }
-            ?: profile.username?.takeIf { it.isNotBlank() }
-            ?: "Unknown user"
+        val displayName = profile.displayName.takeIf { it.isNotBlank() }
+        val username = profile.username?.takeIf { it.isNotBlank() }
+        val name = displayName ?: username ?: "Unknown user"
 
         return UserSearchResultUi(
             uid = profile.uid,
             conversationId = conversationId,
             name = name,
             initials = initialsOf(name),
-            username = profile.username?.takeIf { it.isNotBlank() },
-            photoUrl = profile.photoUrl
+            username = username,
+            photoUrl = profile.photoUrl,
+            isProfileIncomplete = displayName == null && username == null
         )
     }
 
@@ -158,5 +266,6 @@ class NewConversationViewModel @Inject constructor(
         const val TAG = "QEVIN_USER_SEARCH"
         const val DEBOUNCE_MS = 300L
         const val STOP_TIMEOUT_MS = 5_000L
+        const val KEY_CHECK_TIMEOUT_MS = 4_000L
     }
 }

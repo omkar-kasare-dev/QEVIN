@@ -66,7 +66,10 @@ import com.example.qevin.core.designsystem.color.QevinColors
 import com.example.qevin.presentation.home.ErrorState
 import com.example.qevin.presentation.home.LoadingState
 import com.example.qevin.presentation.home.avatarColorFor
-
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberUpdatedState
 /**
  * @param onContactSelected receives the direct conversation ID to open.
  */
@@ -78,6 +81,14 @@ fun NewConversationScreen(
     viewModel: NewConversationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val prompt by viewModel.prompt.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    val latestOnSelected by rememberUpdatedState(onContactSelected)
+
+    LaunchedEffect(viewModel) {
+        viewModel.openChat.collect { conversationId -> latestOnSelected(conversationId) }
+    }
 
     // Saved across rotation and process death. The ViewModel is told again
     // on entry, in case it was recreated empty.
@@ -211,9 +222,15 @@ fun NewConversationScreen(
                         .fillMaxWidth()
                 ) {
                     when {
-                        status == SearchStatus.ERROR -> ErrorState(
+                        status == SearchStatus.ERROR && uiState.canRetry -> ErrorState(
                             message = uiState.errorMessage.orEmpty(),
                             onRetryClick = viewModel::retry
+                        )
+
+                        status == SearchStatus.ERROR -> InfoState(
+                            icon = Icons.Outlined.SearchOff,
+                            title = "Search unavailable",
+                            subtitle = uiState.errorMessage.orEmpty()
                         )
 
                         (status == SearchStatus.RESULTS || status == SearchStatus.SEARCHING) &&
@@ -228,7 +245,7 @@ fun NewConversationScreen(
                             ) { result ->
                                 SearchResultRow(
                                     result = result,
-                                    onClick = { onContactSelected(result.conversationId) }
+                                    onClick = { viewModel.onResultTapped(result) }
                                 )
                             }
                         }
@@ -250,6 +267,49 @@ fun NewConversationScreen(
                 }
             }
         }
+    }
+
+    if (checking) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                color = QevinColors.Lavender,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+
+    prompt?.let { shown ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPrompt,
+            containerColor = QevinColors.ElevatedSurface,
+            title = { Text("Can't send messages yet", color = QevinColors.TextPrimary) },
+            text = {
+                Text(
+                    text = if (shown.isInvalidKey) {
+                        "${shown.name}'s encryption can't be used right now. You can open the chat, " +
+                                "but messages won't send until they reset encryption in Settings."
+                    } else {
+                        "${shown.name} hasn't set up encryption yet. You can open the chat, " +
+                                "but messages won't send until they open QEVIN."
+                    },
+                    color = QevinColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmOpen) {
+                    Text("Open chat", color = QevinColors.Lavender, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissPrompt) {
+                    Text("Cancel", color = QevinColors.TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -348,6 +408,16 @@ private fun SearchResultRow(
             if (result.username != null) {
                 Text(
                     text = "@${result.username}",
+                    color = QevinColors.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (result.username == null && result.isProfileIncomplete) {
+                Text(
+                    text = "Hasn't finished setting up",
                     color = QevinColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,

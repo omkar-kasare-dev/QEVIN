@@ -26,7 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
-
+import com.example.qevin.domain.crypto.MembersWithoutKeysException
+import com.google.firebase.firestore.FirebaseFirestoreException
 data class GroupMemberUi(
     val uid: String,
     val name: String,
@@ -233,17 +234,55 @@ class NewGroupViewModel @Inject constructor(
                     _events.tryEmit(NewGroupEvent.Created(id))
                 }
                 .onFailure { error ->
-                    Log.e(TAG, "Create group failed", error)
+                    // Class name or Firestore code only: never names or uids.
+                    Log.w(TAG, "Create group failed: ${describe(error)}")
                     _uiState.update { it.copy(isCreating = false) }
-                    _events.tryEmit(
-                        NewGroupEvent.Error("Couldn't create the group. Check your connection.")
-                    )
+                    _events.tryEmit(NewGroupEvent.Error(createFailureMessage(error, state.selected)))
                 }
         }
     }
 
     // --------------------------------------------------
+    private fun createFailureMessage(
+        error: Throwable,
+        selected: List<GroupMemberUi>
+    ): String {
+        if (error is MembersWithoutKeysException) {
+            return missingKeysMessage(error.uids, selected)
+        }
+        return when ((error as? FirebaseFirestoreException)?.code) {
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "You seem to be offline. Check your connection and try again."
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "You can't create this group right now."
+            else -> "Couldn't create the group. Please try again."
+        }
+    }
 
+    private fun missingKeysMessage(uids: List<String>, selected: List<GroupMemberUi>): String {
+        val names = uids.distinct().map { id ->
+            (selected.firstOrNull { it.uid == id }?.name ?: "Someone").take(30)
+        }
+        val who = when (names.size) {
+            0 -> "Some people"
+            1 -> names[0]
+            2 -> "${names[0]} and ${names[1]}"
+            3 -> "${names[0]}, ${names[1]} and ${names[2]}"
+            else -> "${names[0]}, ${names[1]} and ${names.size - 2} others"
+        }
+        val verb = if (names.size == 1) "hasn't" else "haven't"
+        return "$who $verb set up encryption yet. " +
+                "Ask them to open QEVIN, or remove them from the group."
+    }
+
+    private fun describe(error: Throwable): String =
+        if (error is FirebaseFirestoreException) {
+            "Firestore ${error.code}"
+        } else {
+            error.javaClass.simpleName
+        }
+    //-----------------------------
     private fun toUi(profile: ParticipantProfile): GroupMemberUi {
         val name = profile.displayName.takeIf { it.isNotBlank() }
             ?: profile.username?.takeIf { it.isNotBlank() }
