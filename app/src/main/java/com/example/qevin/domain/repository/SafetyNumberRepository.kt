@@ -10,4 +10,7 @@ interface SafetyNumberRepository {
     suspend fun markVerified(myUid: String, otherUid: String, digits: String)
 
     suspend fun clearVerified(myUid: String, otherUid: String)
+
+    /** Removes every mark this user made on this device (sign-out). */
+    suspend fun clearAllVerified(myUid: String)
 }

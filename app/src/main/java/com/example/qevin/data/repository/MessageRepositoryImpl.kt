@@ -12,6 +12,7 @@ import com.example.qevin.domain.crypto.RecipientKeyInvalidException
 import com.example.qevin.domain.crypto.RecipientKeyMissingException
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.Message
+import com.example.qevin.domain.model.MessageSearchHit
 import com.example.qevin.domain.model.MessageType
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.MessageRepository
@@ -36,10 +37,18 @@ class MessageRepositoryImpl @Inject constructor(
     private val authRepository: AuthRepository
 ) : MessageRepository {
 
+    private class CachedText(
+        val conversationId: String,
+        val messageId: String,
+        val senderId: String,
+        val text: String,
+        @Volatile var sentAt: Long?
+    )
+
     // Decrypted text, so a message is opened once, not on every snapshot.
     // In memory only, bounded, keyed by user so accounts never share entries.
-    private val plaintextCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+    private val plaintextCache = object : LinkedHashMap<String, CachedText>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedText>?): Boolean =
             size > CACHE_SIZE
     }
 
@@ -166,13 +175,24 @@ class MessageRepositoryImpl @Inject constructor(
     /** Turns a stored message into a readable one, or flags why it is not. */
     private suspend fun open(conversationId: String, uid: String, stored: StoredMessage): Message {
         val message = stored.message
-        if (message.type != MessageType.TEXT || message.isDeleted) return message
+        if (message.type != MessageType.TEXT) return message
+
+        val cacheKey = "$uid|$conversationId|${message.id}"
+
+        if (message.isDeleted) {
+            // A deleted message must not stay searchable.
+            synchronized(plaintextCache) { plaintextCache.remove(cacheKey) }
+            return message
+        }
 
         val payload = stored.payload ?: return message.copy(decryptFailed = true)
 
-        val cacheKey = "$uid|$conversationId|${message.id}"
-        synchronized(plaintextCache) { plaintextCache[cacheKey] }
-            ?.let { return message.copy(text = it) }
+        val cached = synchronized(plaintextCache) {
+            plaintextCache[cacheKey]?.also { entry ->
+                message.sentAt?.let { entry.sentAt = it }
+            }
+        }
+        if (cached != null) return message.copy(text = cached.text)
 
         val result = cipher.decrypt(
             context = MessageContext(conversationId, message.id, message.senderId),
@@ -182,7 +202,15 @@ class MessageRepositoryImpl @Inject constructor(
 
         return when (result) {
             is DecryptResult.Success -> {
-                synchronized(plaintextCache) { plaintextCache[cacheKey] = result.text }
+                synchronized(plaintextCache) {
+                    plaintextCache[cacheKey] = CachedText(
+                        conversationId = conversationId,
+                        messageId = message.id,
+                        senderId = message.senderId,
+                        text = result.text,
+                        sentAt = message.sentAt
+                    )
+                }
                 message.copy(text = result.text)
             }
             is DecryptResult.Failure -> message.copy(
@@ -207,6 +235,33 @@ class MessageRepositoryImpl @Inject constructor(
         synchronized(plaintextCache) { plaintextCache.clear() }
         keyDirectory.clear()
     }
+
+    override fun searchLoadedMessages(
+        uid: String,
+        term: String,
+        limit: Int
+    ): List<MessageSearchHit> {
+        val needle = term.trim()
+        if (needle.length < 2 || limit <= 0) return emptyList()
+
+        val prefix = "$uid|"
+        val entries = synchronized(plaintextCache) {
+            plaintextCache.entries
+                .filter { it.key.startsWith(prefix) }
+                .map { it.value }
+        }
+
+        return entries
+            .filter { it.text.contains(needle, ignoreCase = true) }
+            // Messages with no time yet are your own just-sent ones: newest.
+            .sortedByDescending { it.sentAt ?: Long.MAX_VALUE }
+            .take(limit)
+            .map {
+                MessageSearchHit(it.conversationId, it.messageId, it.senderId, it.text, it.sentAt)
+            }
+    }
+
+
 
     private companion object {
         const val MAX_TEXT_LENGTH = 4000

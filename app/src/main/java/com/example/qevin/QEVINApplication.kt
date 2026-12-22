@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.example.qevin.domain.repository.RecentSearchRepository
+import com.example.qevin.domain.repository.SafetyNumberRepository
+import kotlinx.coroutines.CancellationException
 
 @HiltAndroidApp
 class QEVINApplication : Application() {
@@ -32,6 +35,8 @@ class QEVINApplication : Application() {
     @Inject lateinit var keyBackupRepository: KeyBackupRepository
     @Inject lateinit var networkMonitor: NetworkMonitor
     @Inject lateinit var messageRepository: MessageRepository
+    @Inject lateinit var recentSearchRepository: RecentSearchRepository
+    @Inject lateinit var safetyNumberRepository: SafetyNumberRepository
 
     // Lives as long as the process. Main.immediate because lifecycle observers
     // must be registered on the main thread.
@@ -41,6 +46,7 @@ class QEVINApplication : Application() {
         super.onCreate() // Hilt injects the fields above here.
         startPresenceTracking()
         startEncryptionKeyBootstrap()
+        startSignOutWipe()
     }
 
     /**
@@ -119,6 +125,40 @@ class QEVINApplication : Application() {
                 .catch { Log.w("QEVIN_E2EE", "Backup watcher failed", it) }
                 .collectLatest { ready ->
                     if (ready != null) keyBackupRepository.syncIfNeeded(ready.first)
+                }
+        }
+    }
+
+
+    //--------------
+    /**
+     * When a signed-in user signs out (or the account changes), removes that
+     * user's search history and verified marks from this device. Only acts on
+     * a change away from a user seen in this process, so a start-up with no
+     * user yet never deletes anything. Encryption keys are not touched.
+     */
+    private fun startSignOutWipe() {
+        appScope.launch {
+            var previous: String? = null
+
+            authRepository.currentUser
+                .map { it?.id }
+                .distinctUntilChanged()
+                .catch { Log.w("QEVIN_PRIVACY", "Sign-out watcher failed: ${it.javaClass.simpleName}") }
+                .collect { uid ->
+                    val old = previous
+                    previous = uid
+
+                    if (old != null && old != uid) {
+                        try {
+                            recentSearchRepository.clear(old)
+                            safetyNumberRepository.clearAllVerified(old)
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            Log.w("QEVIN_PRIVACY", "Local wipe failed: ${exception.javaClass.simpleName}")
+                        }
+                    }
                 }
         }
     }

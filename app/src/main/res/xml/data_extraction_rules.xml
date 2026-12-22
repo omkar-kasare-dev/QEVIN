@@ -1,17 +1,16 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="qevin_e2ee_keys.xml" />
+        <exclude domain="sharedpref" path="qevin_recent_searches.xml" />
+        <exclude domain="sharedpref" path="qevin_verified_contacts.xml" />
         <exclude domain="database" path="." />
     </cloud-backup>
 
     <device-transfer>
         <exclude domain="sharedpref" path="qevin_e2ee_keys.xml" />
+        <exclude domain="sharedpref" path="qevin_recent_searches.xml" />
+        <exclude domain="sharedpref" path="qevin_verified_contacts.xml" />
         <exclude domain="database" path="." />
     </device-transfer>
-
 </data-extraction-rules>

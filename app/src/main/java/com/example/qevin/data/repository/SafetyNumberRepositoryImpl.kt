@@ -77,6 +77,10 @@ class SafetyNumberRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) { store.clear(myUid, otherUid) }
     }
 
+    override suspend fun clearAllVerified(myUid: String) {
+        withContext(Dispatchers.IO) { store.clearAll(myUid) }
+    }
+
     private companion object {
         const val TAG = "QEVIN_E2EE"
     }

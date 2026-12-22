@@ -1,6 +1,7 @@
 package com.example.qevin.domain.repository
 
 import com.example.qevin.domain.model.Message
+import com.example.qevin.domain.model.MessageSearchHit
 import kotlinx.coroutines.flow.Flow
 
 object MessagePaging {
@@ -75,4 +76,10 @@ interface MessageRepository {
      * the signed-in user changes or signs out.
      */
     fun clearLocalCaches()
+
+    /**
+     * Searches messages this device has already decrypted in memory (not the
+     * server). Newest first. Finds nothing for chats not opened yet.
+     */
+    fun searchLoadedMessages(uid: String, term: String, limit: Int): List<MessageSearchHit>
 }

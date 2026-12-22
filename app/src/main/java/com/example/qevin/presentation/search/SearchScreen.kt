@@ -90,6 +90,7 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recent by viewModel.recent.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
 
     fun hasPermission() = ContextCompat.checkSelfPermission(
@@ -130,6 +131,26 @@ fun SearchScreen(
     }
     val onQevin = filtered.filter { it.isRegistered }
     val toInvite = filtered.filterNot { it.isRegistered }
+
+    LaunchedEffect(query) { viewModel.onQueryChange(query) }
+
+    val people by viewModel.people.collectAsStateWithLifecycle()
+    val searchingPeople = query.trim().removePrefix("@").trim().length >= 2
+    // Registered contacts already appear in their own section.
+    val contactChatIds = remember(onQevin) { onQevin.mapNotNull { it.conversationId }.toSet() }
+    val chats by viewModel.chats.collectAsStateWithLifecycle()
+    val chatIds = remember(chats) {
+        chats.map {
+            it.conversationId
+        }.toSet()
+    }
+
+    val messageHits by viewModel.messageHits.collectAsStateWithLifecycle()
+
+    val newPeople = people.results.filter {
+        it.conversationId !in contactChatIds && it.conversationId !in chatIds
+    }
+    val contactsShown = onQevin.filter { it.conversationId !in chatIds }
 
     Box(
         modifier = Modifier
@@ -186,7 +207,7 @@ fun SearchScreen(
                                 Box {
                                     if (query.isEmpty()) {
                                         Text(
-                                            text = "Search your contacts...",
+                                            text = "Search people and contacts...",
                                             color = QevinColors.TextSecondary,
                                             fontSize = 13.sp
                                         )
@@ -205,6 +226,15 @@ fun SearchScreen(
                                 )
                             }
                         }
+
+                        if (query.isBlank() && recent.isNotEmpty()) {
+                            RecentSearchesBar(
+                                terms = recent,
+                                onTermClick = { query = it },
+                                onRemoveClick = viewModel::removeRecent,
+                                onClearAll = viewModel::clearRecent
+                            )
+                        }
                     }
                 }
             }
@@ -215,6 +245,107 @@ fun SearchScreen(
                     .padding(innerPadding)
             ) {
                 when {
+
+                    searchingPeople -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        //------------------
+                        if (chats.isNotEmpty()) {
+                            item(key = "header_chats") {
+                                SectionHeader("Chats (${chats.size})")
+                            }
+                            items(items = chats, key = { "chat_${it.conversationId}" }) { chat ->
+                                ChatRow(
+                                    chat = chat,
+                                    onClick = {
+                                        viewModel.rememberSearch(query)
+                                        onResultClick(chat.conversationId)
+                                    }
+                                )
+                            }
+                        }
+
+                        //-------------
+
+                        if (messageHits.isNotEmpty()) {
+                            item(key = "header_messages") {
+                                SectionHeader("Messages (${messageHits.size})")
+                            }
+                            items(items = messageHits, key = { it.key }) { hit ->
+                                ChatRow(
+                                    chat = hit.chat,
+                                    // Not added to Recent: message words can be private.
+                                    onClick = { onResultClick(hit.chat.conversationId) }
+                                )
+                            }
+                        }
+                        //-------------
+                        if (newPeople.isNotEmpty()) {
+                            item(key = "header_people") {
+                                SectionHeader("People on QEVIN (${newPeople.size})")
+                            }
+                            items(items = newPeople, key = { "p_${it.uid}" }) { person ->
+                                PersonRow(
+                                    person = person,
+                                    onClick = {
+                                        viewModel.rememberSearch(query)
+                                        onResultClick(person.conversationId)
+                                    }
+                                )
+                            }
+                        }
+
+                        if (contactsShown.isNotEmpty()) {
+                            item(key = "header_registered") {
+                                SectionHeader("Your contacts on QEVIN (${contactsShown.size})")
+                            }
+                            items(items = contactsShown, key = { it.key }) { contact ->
+                                ContactRow(
+                                    contact = contact,
+                                    onClick = {
+                                        viewModel.rememberSearch(query)
+                                        contact.conversationId?.let(onResultClick)
+                                    }
+                                )
+                            }
+                        }
+
+                        if (toInvite.isNotEmpty()) {
+                            item(key = "header_invite") {
+                                SectionHeader("Invite to QEVIN (${toInvite.size})")
+                            }
+                            items(items = toInvite, key = { it.key }) { contact ->
+                                ContactRow(
+                                    contact = contact,
+                                    onClick = {},
+                                    onInviteClick = {
+                                        contact.invitePhone?.let { phone -> sendInvite(context, phone) }
+                                    }
+                                )
+                            }
+                        }
+
+                        when (people.status) {
+                            PeopleStatus.SEARCHING, PeopleStatus.IDLE ->
+                                item(key = "status") { SearchStatusLine("Searching…") }
+
+                            PeopleStatus.FAILED ->
+                                item(key = "status") {
+                                    SearchStatusLine("Couldn't search people. Check your connection.")
+                                }
+
+                            PeopleStatus.DONE ->
+                                if (chats.isEmpty() && messageHits.isEmpty() && newPeople.isEmpty() &&
+                                    contactsShown.isEmpty() && toInvite.isEmpty()
+                                ) {
+                                    item(key = "status") { SearchStatusLine("No matches.") }
+                                }
+                        }
+                    }
+
+
                     !permissionGranted -> InfoState(
                         icon = Icons.Outlined.ContactPhone,
                         title = "Find friends on QEVIN",

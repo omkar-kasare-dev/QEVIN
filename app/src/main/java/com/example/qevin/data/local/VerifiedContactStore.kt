@@ -28,7 +28,17 @@ class VerifiedContactStore @Inject constructor(
         prefs.edit().remove(entry(myUid, otherUid)).commit()
     }
 
-    private fun entry(myUid: String, otherUid: String) = "verified_${myUid}_$otherUid"
+    /** Removes every mark made by [myUid]. */
+    fun clearAll(myUid: String) {
+        val prefix = prefix(myUid)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith(prefix) }.forEach { editor.remove(it) }
+        editor.commit()
+    }
+
+    private fun prefix(myUid: String) = "verified_${myUid}_"
+
+    private fun entry(myUid: String, otherUid: String) = prefix(myUid) + otherUid
 
     private companion object {
         const val PREFS_FILE = "qevin_verified_contacts"
