@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import com.example.qevin.domain.crypto.MembersWithoutKeysException
+import com.example.qevin.domain.repository.BlockRepository
+import kotlinx.coroutines.flow.catch
 data class AddMembersUiState(
     val contactsLoading: Boolean = true,
     val candidates: List<GroupMemberUi> = emptyList(),
@@ -52,7 +54,8 @@ class AddMembersViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
     private val userSearchRepository: UserSearchRepository,
-    private val groupRepository: GroupRepository
+    private val groupRepository: GroupRepository,
+    private val blockRepository: BlockRepository
 ) : ViewModel() {
 
     private val conversationId: String =
@@ -71,8 +74,33 @@ class AddMembersViewModel @Inject constructor(
     private var term: String = ""
     private var searchJob: Job? = null
 
+    private var blockedUids: Set<String> = emptySet()
+
     init {
+        watchBlocked()
         load()
+    }
+
+    // Keeps the hidden set current. If the list can't be read, nothing is hidden.
+    private fun watchBlocked() {
+        viewModelScope.launch {
+            val uid = authRepository.currentUser.first()?.id ?: return@launch
+            blockRepository.observeBlocked(uid)
+                .catch { Log.w(TAG, "Block list failed: ${it.javaClass.simpleName}") }
+                .collect { blocked ->
+                    blockedUids = blocked
+                    _uiState.update { state ->
+                        state.copy(selected = state.selected.filter { it.uid !in blocked })
+                    }
+                    if (_uiState.value.isSearchMode) {
+                        _uiState.update { state ->
+                            state.copy(candidates = state.candidates.filter { it.uid !in blocked })
+                        }
+                    } else {
+                        publishLocalList()
+                    }
+                }
+        }
     }
 
     private fun load() {
@@ -157,7 +185,7 @@ class AddMembersViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             candidates = profiles
-                                .filter { p -> p.uid !in existingMembers }
+                                .filter { p -> p.uid !in existingMembers && p.uid !in blockedUids }
                                 .map(::toUi),
                             isSearching = false,
                             searchFailed = false
@@ -174,10 +202,11 @@ class AddMembersViewModel @Inject constructor(
     }
 
     private fun publishLocalList() {
+        val visible = contacts.filter { it.uid !in blockedUids }
         val filtered = if (term.isBlank()) {
-            contacts
+            visible
         } else {
-            contacts.filter { it.name.contains(term, ignoreCase = true) }
+            visible.filter { it.name.contains(term, ignoreCase = true) }
         }
 
         _uiState.update {
