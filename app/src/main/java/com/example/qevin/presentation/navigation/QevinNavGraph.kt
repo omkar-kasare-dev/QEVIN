@@ -40,7 +40,7 @@ import com.example.qevin.presentation.splash.SplashViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-
+import com.example.qevin.presentation.settings.BlockedUsersScreen
 @Composable
 fun QevinNavGraph(
     navController: NavHostController,
@@ -438,6 +438,21 @@ fun QevinNavGraph(
         // 13. Settings
         composable(AppRoute.Settings) {
             SettingsScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onProfileClick = {
+                    navController.navigate(AppRoute.Profile)
+                },
+                onBlockedUsersClick = {
+                    navController.navigate(AppRoute.BlockedUsers)
+                }
+            )
+        }
+
+        // 13b. Blocked users
+        composable(AppRoute.BlockedUsers) {
+            BlockedUsersScreen(
                 onBackClick = {
                     navController.popBackStack()
                 }

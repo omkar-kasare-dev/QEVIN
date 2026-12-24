@@ -90,6 +90,7 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val blockedChatIds by viewModel.blockedChatIds.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -129,7 +130,7 @@ fun SearchScreen(
             }
         }
     }
-    val onQevin = filtered.filter { it.isRegistered }
+    val onQevin = filtered.filter { it.isRegistered && it.conversationId !in blockedChatIds }
     val toInvite = filtered.filterNot { it.isRegistered }
 
     LaunchedEffect(query) { viewModel.onQueryChange(query) }
@@ -148,7 +149,9 @@ fun SearchScreen(
     val messageHits by viewModel.messageHits.collectAsStateWithLifecycle()
 
     val newPeople = people.results.filter {
-        it.conversationId !in contactChatIds && it.conversationId !in chatIds
+        it.conversationId !in contactChatIds &&
+                it.conversationId !in chatIds &&
+                it.conversationId !in blockedChatIds
     }
     val contactsShown = onQevin.filter { it.conversationId !in chatIds }
 

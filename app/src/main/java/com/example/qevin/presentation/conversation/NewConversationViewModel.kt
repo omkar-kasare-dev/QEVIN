@@ -33,6 +33,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.example.qevin.domain.repository.BlockRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Shortest query that is searched. Shared with the screen. */
 internal const val MIN_QUERY_LENGTH = 2
@@ -71,7 +75,8 @@ data class NewConversationUiState(
 class NewConversationViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val userSearchRepository: UserSearchRepository,
-    private val recipientKeyCheck: RecipientKeyCheckRepository
+    private val recipientKeyCheck: RecipientKeyCheckRepository,
+    private val blockRepository: BlockRepository
 ) : ViewModel() {
 
     private data class SearchInput(val query: String, val uid: String?)
@@ -189,7 +194,10 @@ class NewConversationViewModel @Inject constructor(
             return@flow
         }
 
-        val results = profiles.mapNotNull { toUi(it, uid) }
+        val blocked = blockedUids(uid)
+        val results = profiles
+            .filter { it.uid !in blocked }
+            .mapNotNull { toUi(it, uid) }
         lastResults = results
 
         emit(
@@ -255,6 +263,19 @@ class NewConversationViewModel @Inject constructor(
     private fun normalize(text: String): String =
         text.trim().removePrefix("@").trim()
 
+    // Read once per search. If it can't be read, nothing is hidden (fail open).
+    private suspend fun blockedUids(uid: String): Set<String> =
+        try {
+            withTimeoutOrNull(BLOCK_READ_TIMEOUT_MS) {
+                blockRepository.observeBlocked(uid).first()
+            } ?: emptySet()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w(TAG, "Block list unavailable: ${exception.javaClass.simpleName}")
+            emptySet()
+        }
+
     private fun initialsOf(name: String): String =
         name.trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
@@ -267,5 +288,6 @@ class NewConversationViewModel @Inject constructor(
         const val DEBOUNCE_MS = 300L
         const val STOP_TIMEOUT_MS = 5_000L
         const val KEY_CHECK_TIMEOUT_MS = 4_000L
+        const val BLOCK_READ_TIMEOUT_MS = 2_000L
     }
 }

@@ -3,6 +3,7 @@ package com.example.qevin.presentation.search
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.DeviceContact
 import com.example.qevin.domain.model.ParticipantProfile
@@ -39,7 +40,7 @@ import com.example.qevin.domain.repository.HiddenMessageRepository
 import com.example.qevin.domain.repository.MessageRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.mapLatest
-
+import com.example.qevin.domain.repository.BlockRepository
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -50,11 +51,13 @@ class SearchViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val profileRepository: ProfileRepository,
     private val messageRepository: MessageRepository,
-    private val hiddenMessageRepository: HiddenMessageRepository
+    private val hiddenMessageRepository: HiddenMessageRepository,
+    private val blockRepository: BlockRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
 
     // Separate from uiState: a contact sync resets uiState and must not wipe these.
     private val _people = MutableStateFlow(PeopleSearchUiState())
@@ -68,6 +71,30 @@ class SearchViewModel @Inject constructor(
     // --------------------------------------------------
 
     private val searchTerm = MutableStateFlow("")
+
+    //------
+    // Direct chats with people you blocked. Hidden from every search section.
+    val blockedChatIds: StateFlow<Set<String>> = authRepository.currentUser
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { uid ->
+            if (uid == null) {
+                flowOf(emptySet())
+            } else {
+                blockRepository.observeBlocked(uid)
+                    .map { blocked ->
+                        blocked.mapNotNull { other ->
+                            runCatching { ConversationIds.direct(uid, other) }.getOrNull()
+                        }.toSet()
+                    }
+                    .catch { emit(emptySet()) }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptySet()
+        )
 
     // Listens to your chats only while a search of 2+ characters is active.
     private val chatIndex: Flow<List<ChatResultUi>> = searchTerm
@@ -88,11 +115,16 @@ class SearchViewModel @Inject constructor(
 
     //-------------------
     // One shared chat listener for both chat search and message search.
-    private val chatIndexState: StateFlow<List<ChatResultUi>> = chatIndex.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = emptyList()
-    )
+    // One shared chat listener for both chat search and message search,
+    // without chats with people you blocked.
+    private val chatIndexState: StateFlow<List<ChatResultUi>> =
+        combine(chatIndex, blockedChatIds) { index, blocked ->
+            index.filter { it.conversationId !in blocked }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
     //------------------
 
 

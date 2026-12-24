@@ -35,6 +35,8 @@ object AppRoute {
     const val Privacy = "privacy"
     const val Search = "search"
 
+    const val BlockedUsers = "blocked_users"
+
     // Dynamic route builders
     fun conversation(conversationId: String): String {
         return "conversation/${android.net.Uri.encode(conversationId)}"
