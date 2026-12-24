@@ -164,9 +164,27 @@ class RealtimePresenceRepository @Inject constructor(
             }
         }
 
+    override suspend fun removeOwnPresence(uid: String) {
+        withTimeoutOrNull(REMOVE_TIMEOUT_MS) {
+            try {
+                database.goOnline()
+                val ref = presenceRef(uid)
+                ref.onDisconnect().cancel().awaitCompletion()
+                ref.removeValue().awaitCompletion()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Presence removal failed: ${e.javaClass.simpleName}")
+            }
+        } ?: Log.w(TAG, "Presence removal timed out")
+        database.goOffline() // frees the Spark connection slot
+    }
+
     private companion object {
         const val TAG = "QEVIN_PRESENCE"
         const val PRESENCE_PATH = "presence"
         const val WRITE_TIMEOUT_MS = 2_000L
+
+        const val REMOVE_TIMEOUT_MS = 3_000L
     }
 }

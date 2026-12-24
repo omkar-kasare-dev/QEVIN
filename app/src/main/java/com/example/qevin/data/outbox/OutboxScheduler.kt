@@ -35,6 +35,11 @@ class OutboxScheduler @Inject constructor(
             .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
+
+    fun cancel() {
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NAME)
+    }
+
     private companion object {
         const val UNIQUE_NAME = "qevin_outbox_send"
         const val BACKOFF_SECONDS = 30L

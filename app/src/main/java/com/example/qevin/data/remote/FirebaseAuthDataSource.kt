@@ -17,7 +17,7 @@ import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-
+import com.google.firebase.auth.EmailAuthProvider
 @Singleton
 class FirebaseAuthDataSource @Inject constructor(
     private val firebaseAuth: FirebaseAuth
@@ -180,6 +180,24 @@ class FirebaseAuthDataSource @Inject constructor(
     }
 
 
+    /** True when this login has an email and password (so the password can be re-checked). */
+    fun hasPasswordSignIn(): Boolean =
+        firebaseAuth.currentUser?.providerData
+            ?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
+
+    suspend fun reauthenticateWithPassword(password: String) {
+        val user = firebaseAuth.currentUser
+            ?: throw IllegalStateException("Not signed in.")
+        val email = user.email?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("No email on this account.")
+        user.reauthenticate(EmailAuthProvider.getCredential(email, password)).await()
+    }
+
+    suspend fun deleteCurrentUser() {
+        val user = firebaseAuth.currentUser
+            ?: throw IllegalStateException("Not signed in.")
+        user.delete().await()
+    }
 
 
     // Logout

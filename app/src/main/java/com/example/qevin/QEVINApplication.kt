@@ -25,7 +25,8 @@ import javax.inject.Inject
 import com.example.qevin.domain.repository.RecentSearchRepository
 import com.example.qevin.domain.repository.SafetyNumberRepository
 import kotlinx.coroutines.CancellationException
-
+import com.example.qevin.domain.repository.AccountDeletionRepository
+import kotlinx.coroutines.flow.Flow
 @HiltAndroidApp
 class QEVINApplication : Application() {
 
@@ -38,6 +39,8 @@ class QEVINApplication : Application() {
     @Inject lateinit var recentSearchRepository: RecentSearchRepository
     @Inject lateinit var safetyNumberRepository: SafetyNumberRepository
 
+    @Inject lateinit var accountDeletion: AccountDeletionRepository
+
     // Lives as long as the process. Main.immediate because lifecycle observers
     // must be registered on the main thread.
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -46,7 +49,18 @@ class QEVINApplication : Application() {
         super.onCreate() // Hilt injects the fields above here.
         startPresenceTracking()
         startEncryptionKeyBootstrap()
+        appScope.launch { accountDeletion.finishPhoneCleanupIfNeeded() }
         startSignOutWipe()
+    }
+
+    // The signed-in user, except while that user's account is being deleted.
+    // Presence, key setup and backup sync follow this, so they can't undo a deletion.
+    private val activeUid: Flow<String?> by lazy {
+        combine(
+            authRepository.currentUser.map { it?.id },
+            accountDeletion.pending
+        ) { uid, pending -> if (uid != null && uid == pending) null else uid }
+            .distinctUntilChanged()
     }
 
     /**
@@ -59,9 +73,7 @@ class QEVINApplication : Application() {
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
             .distinctUntilChanged()
 
-        val signedInUid = authRepository.currentUser
-            .map { it?.id }
-            .distinctUntilChanged()
+        val signedInUid = activeUid
 
         appScope.launch {
             combine(signedInUid, isForeground) { uid, foreground ->
@@ -100,7 +112,7 @@ class QEVINApplication : Application() {
         }
 
         appScope.launch {
-            combine(signedInUid, networkMonitor.isOnline) { uid, online ->
+            combine(activeUid, networkMonitor.isOnline) { uid, online ->
                 if (online) uid else null
             }
                 .distinctUntilChanged()
@@ -114,7 +126,7 @@ class QEVINApplication : Application() {
         // and again when the connection returns.
         appScope.launch {
             combine(
-                signedInUid,
+                activeUid,
                 encryptionKeyRepository.status,
                 networkMonitor.isOnline
             ) { uid, status, online ->
@@ -162,4 +174,6 @@ class QEVINApplication : Application() {
                 }
         }
     }
+
+
 }

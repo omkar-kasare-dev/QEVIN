@@ -30,6 +30,11 @@ class BackupReminderStore @Inject constructor(
             .apply()
     }
 
+
+    fun clear(uid: String) {
+        prefs.edit().remove("count_$uid").remove("last_$uid").commit()
+    }
+
     private fun intervalFor(dismissals: Int): Long = when (dismissals) {
         1 -> DAY_MS
         2 -> 3 * DAY_MS

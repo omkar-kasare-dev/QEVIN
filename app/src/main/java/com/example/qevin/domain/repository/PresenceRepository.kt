@@ -21,4 +21,7 @@ interface PresenceRepository {
      * never wait on the network. A uid missing from the map means offline.
      */
     fun observeOnline(uids: Set<String>): Flow<Map<String, Boolean>>
+
+    /** Removes this user's online status from the server. Best effort, never throws. */
+    suspend fun removeOwnPresence(uid: String)
 }

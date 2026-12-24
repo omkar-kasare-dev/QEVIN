@@ -9,10 +9,11 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-
+import com.example.qevin.domain.repository.AccountDeletionRepository
 @Singleton
 class ProfileRepositoryImpl @Inject constructor(
-    private val dataSource: FirestoreProfileDataSource
+    private val dataSource: FirestoreProfileDataSource,
+    private val accountDeletion: AccountDeletionRepository
 ) : ProfileRepository {
 
     override suspend fun createProfile(
@@ -23,8 +24,10 @@ class ProfileRepositoryImpl @Inject constructor(
 
     override suspend fun ensureProfile(
         profile: UserProfile
-    ): Result<Boolean> = safeResult {
-        dataSource.ensureProfile(profile)
+    ): Result<Boolean> {
+        // While this account is being deleted, never bring its profile back.
+        if (accountDeletion.pending.value == profile.uid) return Result.success(false)
+        return safeResult { dataSource.ensureProfile(profile) }
     }
 
     override suspend fun getProfile(

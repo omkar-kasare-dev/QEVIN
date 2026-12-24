@@ -57,4 +57,7 @@ interface OutboxDao {
                 "WHERE localId = :localId AND text NOT LIKE 'e1:%'"
     )
     suspend fun replaceLegacyText(localId: String, protectedText: String)
+
+    @Query("DELETE FROM outbox_messages WHERE senderUid = :uid")
+    suspend fun deleteAllFor(uid: String)
 }

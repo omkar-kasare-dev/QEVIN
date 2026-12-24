@@ -74,6 +74,8 @@ fun SettingsScreen(
     onProfileClick: () -> Unit = {},
     onBlockedUsersClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
+    onAccountDeleted: () -> Unit = {},
+    deletionViewModel: AccountDeletionViewModel = hiltViewModel(),
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -136,11 +138,13 @@ fun SettingsScreen(
                         subtitle = "Name, username, photo and About",
                         onClick = onProfileClick
                     )
+                    SettingsDivider()
                     SettingsRow(
                         icon = Icons.Outlined.DeleteForever,
                         title = "Delete account",
-                        subtitle = "Remove your account and data",
-                        soon = true
+                        subtitle = "Permanently remove your account and data",
+                        danger = true,
+                        onClick = deletionViewModel::open
                     )
                 }
 
@@ -262,6 +266,12 @@ fun SettingsScreen(
                 }
             )
         }
+
+        //---------------
+        DeleteAccountDialog(
+            viewModel = deletionViewModel,
+            onDeleted = onAccountDeleted
+        )
     }
 }
 
@@ -301,6 +311,7 @@ private fun SettingsRow(
     subtitle: String? = null,
     trailing: String? = null,
     soon: Boolean = false,
+    danger: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val tappable = onClick != null && !soon
@@ -322,7 +333,7 @@ private fun SettingsRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (soon) QevinColors.TextDisabled else QevinColors.Lavender,
+                tint = if (soon) QevinColors.TextDisabled else if (danger) QevinColors.Error else QevinColors.Lavender,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -332,7 +343,7 @@ private fun SettingsRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (soon) QevinColors.TextSecondary else QevinColors.TextPrimary,
+                color = if (soon) QevinColors.TextSecondary else if (danger) QevinColors.Error else QevinColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
             )

@@ -451,6 +451,14 @@ fun QevinNavGraph(
                 },
                 onPrivacyPolicyClick = {
                     navController.navigate(AppRoute.PrivacyPolicy)
+                },
+                onAccountDeleted = {
+                    navController.navigate(AppRoute.Login) {
+                        popUpTo(navController.graph.id) {
+                            inclusive = true
+                        }
+                        launchSingleTop = true
+                    }
                 }
             )
         }
