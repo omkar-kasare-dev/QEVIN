@@ -34,6 +34,10 @@ import com.example.qevin.core.designsystem.dimension.QevinSpacing
 import com.example.qevin.feature.auth.register.RegisterViewModel
 import com.example.qevin.feature.compnents.QevinAuthBackground
 import com.example.qevin.feature.compnents.QevinAuthPillButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+import com.example.qevin.presentation.settings.components.PrivacyPolicyScreen
 
 @Composable
 fun RegisterScreen(
@@ -55,6 +59,8 @@ fun RegisterScreen(
     var isPasswordVisible by remember { mutableStateOf(false) }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    var showPolicy by remember { mutableStateOf(false) }
 
     // Navigate only after phone verification and registration completion.
     LaunchedEffect(uiState.isRegistrationCompleted) {
@@ -430,53 +436,36 @@ fun RegisterScreen(
 
             Spacer(modifier = Modifier.height(QevinSpacing.ExtraLarge))
 
-            // Terms and Privacy Policy
-            val legalText = buildAnnotatedString {
-                withStyle(
-                    SpanStyle(color = QevinColors.TextSecondary)
-                ) {
-                    append("By continuing, you agree to our\n")
-                }
-
-                withStyle(
-                    SpanStyle(
-                        color = QevinColors.Lavender,
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline
-                    )
-                ) {
-                    append("Terms")
-                }
-
-                withStyle(
-                    SpanStyle(color = QevinColors.TextSecondary)
-                ) {
-                    append(" & ")
-                }
-
-                withStyle(
-                    SpanStyle(
-                        color = QevinColors.Lavender,
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline
-                    )
-                ) {
-                    append("Privacy Policy")
-                }
-            }
-
-            Box(
+            // Privacy policy
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = legalText,
+                    text = "By continuing, you confirm that you have read our",
                     style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clickable {
-                        onTermsClick()
-                    }
+                    color = QevinColors.TextSecondary,
+                    textAlign = TextAlign.Center
                 )
+                Text(
+                    text = "Privacy Policy",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = QevinColors.Lavender,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .clickable { showPolicy = true }
+                        .padding(horizontal = QevinSpacing.Default, vertical = QevinSpacing.Medium)
+                )
+            }
+
+            if (showPolicy) {
+                Dialog(
+                    onDismissRequest = { showPolicy = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    PrivacyPolicyScreen(onBackClick = { showPolicy = false })
+                }
             }
         }
     }

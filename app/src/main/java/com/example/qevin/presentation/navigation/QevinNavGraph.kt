@@ -41,6 +41,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.example.qevin.presentation.settings.BlockedUsersScreen
+import com.example.qevin.presentation.settings.components.PrivacyPolicyScreen
+
 @Composable
 fun QevinNavGraph(
     navController: NavHostController,
@@ -446,6 +448,9 @@ fun QevinNavGraph(
                 },
                 onBlockedUsersClick = {
                     navController.navigate(AppRoute.BlockedUsers)
+                },
+                onPrivacyPolicyClick = {
+                    navController.navigate(AppRoute.PrivacyPolicy)
                 }
             )
         }
@@ -453,6 +458,15 @@ fun QevinNavGraph(
         // 13b. Blocked users
         composable(AppRoute.BlockedUsers) {
             BlockedUsersScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // 13c. Privacy policy
+        composable(AppRoute.PrivacyPolicy) {
+            PrivacyPolicyScreen(
                 onBackClick = {
                     navController.popBackStack()
                 }
