@@ -152,7 +152,7 @@ fun PeopleScreen(
                             onValueChange = { query = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                            textStyle = TextStyle(color = QevinColors.TextPrimary, fontSize = 13.sp),
                             cursorBrush = SolidColor(QevinColors.Lavender),
                             decorationBox = { inner ->
                                 Box {

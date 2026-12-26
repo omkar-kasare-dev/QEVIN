@@ -180,14 +180,7 @@ fun LoginScreen(
 
             if (uiState.isLoading) {
                 Spacer(modifier = Modifier.height(QevinSpacing.Default))
-/*
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = QevinColors.Lavender,
-                    strokeWidth = 2.dp
-                )
 
- */
 
                 QevinOrbitalLoader(size = 80.dp, durationMs = 1500)
             }

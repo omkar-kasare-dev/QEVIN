@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.qevin.core.designsystem.color.QevinColors
 
 @Composable
 fun ProfileSectionTitle(
@@ -16,7 +17,7 @@ fun ProfileSectionTitle(
 ) {
     Text(
         text = title,
-        color = Color.White,
+        color = QevinColors.TextPrimary,
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier

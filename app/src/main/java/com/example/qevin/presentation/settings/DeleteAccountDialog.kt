@@ -193,8 +193,8 @@ private fun ConfirmDialog(
     val ready = !checking && password.isNotEmpty() && (passwordOnly || typedOk)
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
+        focusedTextColor = QevinColors.TextPrimary,
+        unfocusedTextColor = QevinColors.TextPrimary,
         focusedBorderColor = QevinColors.Lavender,
         unfocusedBorderColor = QevinColors.TextDisabled,
         cursorColor = QevinColors.Lavender

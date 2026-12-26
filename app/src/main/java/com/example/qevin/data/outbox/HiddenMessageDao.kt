@@ -17,4 +17,7 @@ interface HiddenMessageDao {
                 "WHERE userUid = :uid AND conversationId = :conversationId"
     )
     fun observeIds(uid: String, conversationId: String): Flow<List<String>>
+
+    @Query("DELETE FROM hidden_messages WHERE userUid = :uid")
+    suspend fun deleteAllFor(uid: String)
 }

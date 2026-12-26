@@ -67,7 +67,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import com.example.qevin.presentation.settings.components.SupportLinks
-
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.Role
+import com.example.qevin.domain.model.ThemeMode
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit = {},
@@ -81,6 +85,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showEncryption by remember { mutableStateOf(false) }
     var showClearHistory by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
+    val themeMode by viewModel.themeMode.collectAsState()
     val supportReady = SupportLinks.SUPPORT_EMAIL.contains('@')
 
     LaunchedEffect(viewModel) {
@@ -205,7 +211,8 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = Icons.Outlined.Palette,
                         title = "Theme",
-                        trailing = "Dark"
+                        trailing = themeMode.label,
+                        onClick = { showTheme = true }
                     )
                 }
 
@@ -238,6 +245,43 @@ fun SettingsScreen(
 
         if (showEncryption) {
             EncryptionSettingsDialog(onDismiss = { showEncryption = false })
+        }
+
+        if (showTheme) {
+            AlertDialog(
+                onDismissRequest = { showTheme = false },
+                containerColor = QevinColors.ElevatedSurface,
+                title = { Text("Theme", color = QevinColors.TextPrimary) },
+                text = {
+                    Column {
+                        ThemeMode.entries.forEach { mode ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = mode == themeMode,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            viewModel.setThemeMode(mode)
+                                            showTheme = false
+                                        }
+                                    )
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = mode == themeMode, onClick = null)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(mode.label, color = QevinColors.TextPrimary)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showTheme = false }) {
+                        Text("Cancel", color = QevinColors.TextSecondary)
+                    }
+                }
+            )
         }
 
         if (showClearHistory) {

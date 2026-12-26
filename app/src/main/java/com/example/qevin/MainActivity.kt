@@ -14,9 +14,17 @@ import com.google.firebase.FirebaseApp
 import android.view.WindowManager
 import com.example.qevin.presentation.security.BackupPromptHost
 import com.example.qevin.presentation.settings.AccountDeletionResumeHost
-
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.example.qevin.core.designsystem.theme.isQevinDark
+import com.example.qevin.domain.repository.ThemeRepository
+import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var themeRepository: ThemeRepository
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -40,7 +48,17 @@ class MainActivity : ComponentActivity() {
             "Project ID: ${firebaseApp.options.projectId}"
         )
         setContent {
-            QEVINTheme {
+            val themeMode by themeRepository.mode.collectAsState()
+            val dark = isQevinDark(themeMode)
+
+            // Keeps the status and navigation bar icons readable.
+            DisposableEffect(dark) {
+                val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+
+            QEVINTheme(themeMode = themeMode) {
                 QevinApp()
                 EncryptionResetDialogHost()
                 BackupPromptHost()

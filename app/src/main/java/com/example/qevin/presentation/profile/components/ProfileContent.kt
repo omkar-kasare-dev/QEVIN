@@ -206,7 +206,7 @@ fun ProfileContent(
                 ProfileInfoCard {
                     Text(
                         text = about.ifBlank { "No information added yet." },
-                        color = if (about.isBlank()) QevinColors.TextSecondary else Color.White,
+                        color = if (about.isBlank()) QevinColors.TextSecondary else QevinColors.TextPrimary,
                         fontSize = 13.sp,
                         lineHeight = 20.sp
                     )

@@ -98,7 +98,7 @@ import com.example.qevin.presentation.progress.QevinMessageWave
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.example.qevin.presentation.security.SafetyNumberDialog
-
+import com.example.qevin.core.designsystem.color.QevinDarkPalette
 @Composable
 fun ConversationScreen(
     conversationId: String,
@@ -736,6 +736,7 @@ private fun ChatMessageBubble(
     onDiscard: (String) -> Unit,
     onLongPress: () -> Unit
 ) {
+    val contentColor = if (message.isSent) QevinColors.OnAccent else QevinColors.TextPrimary
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.isSent) Arrangement.End else Arrangement.Start
@@ -796,7 +797,7 @@ private fun ChatMessageBubble(
 
             Text(
                 text = message.text,
-                color = Color.White.copy(alpha = if (message.isDeleted) 0.65f else 1f),
+                color = contentColor.copy(alpha = if (message.isDeleted) 0.65f else 1f),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontStyle = if (message.isDeleted) FontStyle.Italic else FontStyle.Normal
@@ -901,7 +902,7 @@ private fun ChatMessageBubble(
 
 // Light red that stays readable on the violet bubble.
 private val FailedColor = Color(0xFFFFB4AB)
-private val ReadTickColor = QevinColors.Info
+private val ReadTickColor = Color(0xFF72B7FF)
 
 //----------------------------------------
 
@@ -952,7 +953,7 @@ private fun MessageComposer(
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
                 textStyle = TextStyle(
-                    color = Color.White,
+                    color = QevinColors.TextPrimary,
                     fontSize = 14.sp,
                     lineHeight = 19.sp
                 ),
@@ -1020,6 +1021,7 @@ private fun MessageComposer(
 
 @Composable
 private fun ChatWallpaper() {
+    val dark = QevinColors.palette == QevinDarkPalette
     Canvas(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -1028,9 +1030,9 @@ private fun ChatWallpaper() {
             brush = Brush.verticalGradient(
                 colors = listOf(
                     QevinColors.Background,
-                    Color(0xFF0C052B),
-                    Color(0xFF1B0B4C),
-                    Color(0xFF08021A)
+                    if (dark) Color(0xFF0C052B) else Color(0xFFF3EFFC),
+                    if (dark) Color(0xFF1B0B4C) else Color(0xFFE9E1FB),
+                    if (dark) Color(0xFF08021A) else Color(0xFFF7F5FC)
                 )
             )
         )
@@ -1101,8 +1103,8 @@ private fun ChatWallpaper() {
             path = cyberWave1,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF321A7A).copy(alpha = 0.7f),
-                    Color(0xFF130638).copy(alpha = 0.9f)
+                    (if (dark) Color(0xFF321A7A) else Color(0xFFD6C6F8)).copy(alpha = 0.7f),
+                    (if (dark) Color(0xFF130638) else Color(0xFFE6DCFB)).copy(alpha = 0.9f)
                 )
             )
         )
@@ -1124,7 +1126,7 @@ private fun ChatWallpaper() {
             path = cyberWave2,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF24105D),
+                    if (dark) Color(0xFF24105D) else Color(0xFFDCD0F9),
                     QevinColors.Background
                 )
             )

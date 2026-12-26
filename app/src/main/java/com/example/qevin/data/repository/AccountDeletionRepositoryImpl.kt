@@ -36,7 +36,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import com.example.qevin.data.outbox.HiddenMessageDao
 /** Never logs ids, names or passwords. Only class names and Firestore codes. */
 @Singleton
 class AccountDeletionRepositoryImpl @Inject constructor(
@@ -46,6 +46,7 @@ class AccountDeletionRepositoryImpl @Inject constructor(
     private val groupData: FirestoreGroupDataSource,
     private val presenceRepository: PresenceRepository,
     private val outboxDao: OutboxDao,
+    private val hiddenMessageDao: HiddenMessageDao,
     private val outboxScheduler: OutboxScheduler,
     private val keyStore: TinkKeysetStore,
     private val unlockStore: BackupUnlockStore,
@@ -54,6 +55,7 @@ class AccountDeletionRepositoryImpl @Inject constructor(
     private val safetyNumbers: SafetyNumberRepository,
     private val messages: MessageRepository,
     private val keyRepository: EncryptionKeyRepository
+
 ) : AccountDeletionRepository {
 
     private val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
@@ -192,6 +194,7 @@ class AccountDeletionRepositoryImpl @Inject constructor(
         recentSearches.clear(uid)
         safetyNumbers.clearAllVerified(uid)
         outboxDao.deleteAllFor(uid)
+        hiddenMessageDao.deleteAllFor(uid)
         messages.clearLocalCaches()
     }
 

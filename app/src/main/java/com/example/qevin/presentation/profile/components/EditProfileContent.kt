@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.qevin.core.designsystem.color.QevinColors
 import com.example.qevin.presentation.profile.ProfileUiState
-
+import androidx.compose.ui.semantics.error
 @Composable
 fun EditProfileContent(
     uiState: ProfileUiState,
@@ -170,7 +170,7 @@ fun EditProfileContent(
                 if (uiState.errorMessage != null) {
                     Text(
                         text = uiState.errorMessage,
-                        color = Color(0xFFFF6B6B),
+                        color = QevinColors.Error,
                         fontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -193,7 +193,7 @@ fun EditProfileContent(
                     if (uiState.isSaving) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = Color.White,
+                            color = QevinColors.TextPrimary,
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -239,7 +239,7 @@ fun EditProfileContent(
             title = {
                 Text(
                     text = "Discard Changes?",
-                    color = Color.White,
+                    color = QevinColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -253,7 +253,7 @@ fun EditProfileContent(
                 TextButton(onClick = onConfirmDiscard) {
                     Text(
                         text = "Discard",
-                        color = Color(0xFFFF6B6B)
+                        color = QevinColors.Error
                     )
                 }
             },
@@ -284,7 +284,7 @@ private fun EditProfileField(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = QevinColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -308,23 +308,21 @@ private fun EditProfileField(
             modifier = Modifier.fillMaxWidth()
                 .then(
                     if (error != null) {
-                        Modifier.semantics {
-                            error(error)
-                        }
+                        Modifier.semantics { error(error) }
                     } else {
                         Modifier
                     }
                 ),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+                focusedTextColor = QevinColors.TextPrimary,
+                unfocusedTextColor = QevinColors.TextPrimary,
                 focusedContainerColor = QevinColors.SurfaceVariant,
                 unfocusedContainerColor = QevinColors.SurfaceVariant,
                 disabledContainerColor = QevinColors.SurfaceVariant,
                 focusedBorderColor = QevinColors.Lavender,
                 unfocusedBorderColor = QevinColors.TextSecondary.copy(alpha = 0.3f),
-                errorBorderColor = Color(0xFFFF6B6B),
+                errorBorderColor = QevinColors.Error,
                 cursorColor = QevinColors.Lavender
             )
         )
@@ -333,7 +331,7 @@ private fun EditProfileField(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = error,
-                color = Color(0xFFFF6B6B),
+                color = QevinColors.Error,
                 fontSize = 11.sp
             )
         }

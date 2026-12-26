@@ -49,7 +49,7 @@ fun ProfileDetailItem(
 
             Text(
                 text = value.ifBlank { "Not provided" },
-                color = Color.White,
+                color = QevinColors.TextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
