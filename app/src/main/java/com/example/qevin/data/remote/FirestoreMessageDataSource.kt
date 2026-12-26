@@ -158,19 +158,24 @@ class FirestoreMessageDataSource @Inject constructor(
      */
     suspend fun markConversationRead(
         conversationId: String,
-        uid: String
+        uid: String,
+        sendReceipt: Boolean
     ) {
         require(conversationId.isNotBlank()) { "Conversation ID cannot be empty." }
         require(uid.isNotBlank()) { "User ID cannot be empty." }
 
+        val document = conversationsCollection.document(conversationId)
+        val unread = FieldPath.of(FIELD_UNREAD_COUNTS, uid)
+
         try {
-            conversationsCollection
-                .document(conversationId)
-                .update(
-                    FieldPath.of(FIELD_UNREAD_COUNTS, uid), 0L,
+            if (sendReceipt) {
+                document.update(
+                    unread, 0L,
                     FieldPath.of(FIELD_READ_AT, uid), FieldValue.serverTimestamp()
-                )
-                .await()
+                ).await()
+            } else {
+                document.update(unread, 0L).await()
+            }
         } catch (exception: FirebaseFirestoreException) {
             if (exception.code == FirebaseFirestoreException.Code.NOT_FOUND) return
             throw exception

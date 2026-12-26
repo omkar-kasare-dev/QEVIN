@@ -87,6 +87,7 @@ fun SettingsScreen(
     var showClearHistory by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     val themeMode by viewModel.themeMode.collectAsState()
+    val readReceipts by viewModel.readReceipts.collectAsState()
     val supportReady = SupportLinks.SUPPORT_EMAIL.contains('@')
 
     LaunchedEffect(viewModel) {
@@ -186,8 +187,9 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = Icons.Outlined.DoneAll,
                         title = "Read receipts",
-                        subtitle = "Let people know when you read their messages",
-                        soon = true
+                        subtitle = "When off, you won't send or see them",
+                        trailing = if (readReceipts) "On" else "Off",
+                        onClick = viewModel::toggleReadReceipts
                     )
                     SettingsDivider()
                     SettingsRow(

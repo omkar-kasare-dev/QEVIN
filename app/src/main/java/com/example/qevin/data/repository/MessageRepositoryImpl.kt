@@ -16,6 +16,7 @@ import com.example.qevin.domain.model.MessageSearchHit
 import com.example.qevin.domain.model.MessageType
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.repository.MessageRepository
+import com.example.qevin.domain.repository.PrivacySettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +35,8 @@ class MessageRepositoryImpl @Inject constructor(
     private val dataSource: FirestoreMessageDataSource,
     private val keyDirectory: PublicKeyDirectory,
     private val cipher: MessageCipher,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val privacySettings: PrivacySettingsRepository
 ) : MessageRepository {
 
     private class CachedText(
@@ -126,7 +128,8 @@ class MessageRepositoryImpl @Inject constructor(
     ): Result<Unit> = safeResult {
         dataSource.markConversationRead(
             conversationId = conversationId,
-            uid = uid
+            uid = uid,
+            sendReceipt = privacySettings.readReceiptsEnabled(uid)
         )
     }
 

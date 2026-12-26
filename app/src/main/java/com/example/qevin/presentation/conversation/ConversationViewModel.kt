@@ -63,6 +63,7 @@ import com.example.qevin.domain.repository.EncryptionKeyRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emptyFlow
 import com.example.qevin.domain.model.OutboxFailureReason
+import com.example.qevin.domain.repository.PrivacySettingsRepository
 
 /**
  * What the conversation header needs. [title] is null while it is still
@@ -149,7 +150,8 @@ class ConversationViewModel @Inject constructor(
     private val outboxRepository: OutboxRepository,
     private val typingRepository: TypingRepository,
     private val hiddenMessageRepository: HiddenMessageRepository,
-    private val encryptionKeyRepository: EncryptionKeyRepository
+    private val encryptionKeyRepository: EncryptionKeyRepository,
+    private val privacySettings: PrivacySettingsRepository
 ) : ViewModel() {
 
     /** A lookup that has either not finished yet ([done] = false) or finished with [value]. */
@@ -563,16 +565,17 @@ class ConversationViewModel @Inject constructor(
                     currentConversation,
                     combine(
                         outboxRepository.observe(conversationId, uid),
-                        hiddenMessageRepository.observeHidden(uid, conversationId)
-                    ) { pending, hidden -> pending to hidden }
-                ) { list, names, isGroup, conversation, pendingAndHidden ->
-                    val (pending, hidden) = pendingAndHidden
+                        hiddenMessageRepository.observeHidden(uid, conversationId),
+                        privacySettings.observeReadReceipts(uid)
+                    ) { pending, hidden, receipts -> Triple(pending, hidden, receipts)}
+                ) { list, names, isGroup, conversation, local ->
+                    val (pending, hidden, receiptsOn) = local
                     val serverIds = list.mapTo(HashSet()) { it.id }
                     val now = System.currentTimeMillis()
 
                     val confirmed: List<Pair<Long?, MessageUiModel>> = list.mapNotNull { message ->
                         if (message.id in hidden) return@mapNotNull null
-                        toUiModel(message, uid, isGroup, names, conversation)
+                        toUiModel(message, uid, isGroup, names, conversation.takeIf { receiptsOn })
                             ?.let { model -> message.sentAt to model }
                     }
 

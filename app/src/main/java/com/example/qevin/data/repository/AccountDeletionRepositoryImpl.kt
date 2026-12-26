@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.example.qevin.data.outbox.HiddenMessageDao
+import com.example.qevin.domain.repository.PrivacySettingsRepository
+
 /** Never logs ids, names or passwords. Only class names and Firestore codes. */
 @Singleton
 class AccountDeletionRepositoryImpl @Inject constructor(
@@ -54,7 +56,8 @@ class AccountDeletionRepositoryImpl @Inject constructor(
     private val recentSearches: RecentSearchRepository,
     private val safetyNumbers: SafetyNumberRepository,
     private val messages: MessageRepository,
-    private val keyRepository: EncryptionKeyRepository
+    private val keyRepository: EncryptionKeyRepository,
+    private val privacySettings: PrivacySettingsRepository
 
 ) : AccountDeletionRepository {
 
@@ -195,6 +198,7 @@ class AccountDeletionRepositoryImpl @Inject constructor(
         safetyNumbers.clearAllVerified(uid)
         outboxDao.deleteAllFor(uid)
         hiddenMessageDao.deleteAllFor(uid)
+        privacySettings.clear(uid)
         messages.clearLocalCaches()
     }
 
