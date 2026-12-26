@@ -22,9 +22,13 @@ import androidx.compose.runtime.getValue
 import com.example.qevin.core.designsystem.theme.isQevinDark
 import com.example.qevin.domain.repository.ThemeRepository
 import javax.inject.Inject
+import com.example.qevin.domain.repository.AppLockRepository
+import com.example.qevin.presentation.security.AppLockGate
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var themeRepository: ThemeRepository
+    @Inject lateinit var appLock: AppLockRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -59,12 +63,20 @@ class MainActivity : ComponentActivity() {
             }
 
             QEVINTheme(themeMode = themeMode) {
-                QevinApp()
-                EncryptionResetDialogHost()
-                BackupPromptHost()
-                AccountDeletionResumeHost()
+                AppLockGate(appLock) {
+                    QevinApp()
+                    EncryptionResetDialogHost()
+                    BackupPromptHost()
+                    AccountDeletionResumeHost()
+                }
             }
         }
+    }
+
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) appLock.onBackground()
     }
 }
 

@@ -72,6 +72,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.Role
 import com.example.qevin.domain.model.ThemeMode
+import android.app.KeyguardManager
+import androidx.compose.material.icons.outlined.Fingerprint
+import com.example.qevin.presentation.security.askDeviceUnlock
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit = {},
@@ -89,6 +92,9 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsState()
     val readReceipts by viewModel.readReceipts.collectAsState()
     val onlineStatus by viewModel.onlineStatus.collectAsState()
+    val appLockEnabled by viewModel.appLockEnabled.collectAsState()
+
+
     val supportReady = SupportLinks.SUPPORT_EMAIL.contains('@')
 
     LaunchedEffect(viewModel) {
@@ -157,6 +163,28 @@ fun SettingsScreen(
                 }
 
                 SettingsSection("Privacy & security") {
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = Icons.Outlined.Fingerprint,
+                        title = "App lock",
+                        subtitle = "Use your phone's screen lock to open QEVIN",
+                        trailing = if (appLockEnabled) "On" else "Off",
+                        onClick = {
+                            val keyguard = context.getSystemService(KeyguardManager::class.java)
+                            if (!keyguard.isDeviceSecure) {
+                                Toast.makeText(
+                                    context,
+                                    "Set up a screen lock in your phone settings first.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                askDeviceUnlock(context, "Confirm it's you") {
+                                    viewModel.setAppLock(!appLockEnabled)
+                                }
+                            }
+                        }
+                    )
+                    SettingsDivider()
                     SettingsRow(
                         icon = Icons.Outlined.Lock,
                         title = "Encryption & backup",

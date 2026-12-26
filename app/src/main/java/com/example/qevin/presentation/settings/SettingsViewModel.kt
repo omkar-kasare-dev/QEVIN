@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.example.qevin.domain.model.ThemeMode
+import com.example.qevin.domain.repository.AppLockRepository
 import com.example.qevin.domain.repository.ThemeRepository
 import kotlinx.coroutines.flow.StateFlow
 import com.example.qevin.domain.repository.PrivacySettingsRepository
@@ -30,15 +31,22 @@ class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val recentSearchRepository: RecentSearchRepository,
     private val themeRepository: ThemeRepository,
-    private val privacySettings: PrivacySettingsRepository
+    private val privacySettings: PrivacySettingsRepository,
+    private val appLock: AppLockRepository
 ) : ViewModel() {
 
 
     val themeMode: StateFlow<ThemeMode> = themeRepository.mode
 
     fun setThemeMode(mode: ThemeMode) = themeRepository.setMode(mode)
+
+    val appLockEnabled: StateFlow<Boolean> = appLock.enabled
+
+    fun setAppLock(enabled: Boolean) = appLock.setEnabled(enabled)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val events: SharedFlow<String> = _events.asSharedFlow()
+
+
 
     //---------------
     @OptIn(ExperimentalCoroutinesApi::class)
