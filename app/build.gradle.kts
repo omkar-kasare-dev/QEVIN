@@ -101,6 +101,8 @@ dependencies {
     // End-to-end encryption primitives (HPKE, Keystore-protected keysets)
     implementation(libs.tink.android)
 
+    implementation("io.getstream:stream-webrtc-android:1.3.10")
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

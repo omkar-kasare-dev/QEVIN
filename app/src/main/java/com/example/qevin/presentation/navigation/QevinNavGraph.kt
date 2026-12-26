@@ -1,6 +1,7 @@
 package com.example.qevin.presentation.navigation
 
 import android.util.Log
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
@@ -42,6 +44,9 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.example.qevin.presentation.settings.BlockedUsersScreen
 import com.example.qevin.presentation.settings.components.PrivacyPolicyScreen
+import com.example.qevin.presentation.calls.CAMERA_TEST_ROUTE
+import com.example.qevin.presentation.calls.CallViewModel
+import com.example.qevin.presentation.calls.CameraTestScreen
 
 @Composable
 fun QevinNavGraph(
@@ -317,16 +322,19 @@ fun QevinNavGraph(
                 ?.getString("conversationId")
                 .orEmpty()
 
+            val callViewModel: CallViewModel =
+                hiltViewModel(LocalContext.current as ComponentActivity)
+
             ConversationScreen(
                 conversationId = conversationId,
                 onBackClick = {
                     navController.popBackStack()
                 },
                 onVoiceCallClick = {
-                    // Voice call action
-                },
+                    callViewModel.startCall(conversationId)
+                                   },
                 onVideoCallClick = {
-                    // Video call action
+                    navController.navigate(CAMERA_TEST_ROUTE)
                 },
                 onMoreClick = {
                     navController.navigate(AppRoute.groupInfo(conversationId))
@@ -496,6 +504,11 @@ fun QevinNavGraph(
                     navController.navigate(AppRoute.conversation(conversationId))
                 }
             )
+        }
+
+        // 16. Video Call test Screen
+        composable(CAMERA_TEST_ROUTE) {
+            CameraTestScreen(onClose = { navController.popBackStack() })
         }
     }
 }

@@ -24,6 +24,7 @@ import com.example.qevin.domain.repository.ThemeRepository
 import javax.inject.Inject
 import com.example.qevin.domain.repository.AppLockRepository
 import com.example.qevin.presentation.security.AppLockGate
+import com.example.qevin.presentation.calls.CallHost
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var themeRepository: ThemeRepository
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     EncryptionResetDialogHost()
                     BackupPromptHost()
                     AccountDeletionResumeHost()
+                    CallHost()
                 }
             }
         }
