@@ -8,4 +8,10 @@ interface PrivacySettingsRepository {
     fun observeReadReceipts(uid: String): Flow<Boolean>
     fun setReadReceipts(uid: String, enabled: Boolean)
     fun clear(uid: String)
+
+    // Last seen
+    fun onlineStatusEnabled(uid: String): Boolean
+    fun observeOnlineStatus(uid: String): Flow<Boolean>
+    fun setOnlineStatus(uid: String, enabled: Boolean)
+
 }

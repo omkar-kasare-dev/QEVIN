@@ -30,10 +30,23 @@ class PrivacySettingsRepositoryImpl @Inject constructor(
         changes.update { it + 1 }
     }
 
-    override fun clear(uid: String) {
-        prefs.edit().remove(receiptsKey(uid)).commit()
+    override fun onlineStatusEnabled(uid: String): Boolean =
+        prefs.getBoolean(onlineKey(uid), true)
+
+    override fun observeOnlineStatus(uid: String): Flow<Boolean> =
+        changes.map { onlineStatusEnabled(uid) }.distinctUntilChanged()
+
+    override fun setOnlineStatus(uid: String, enabled: Boolean) {
+        prefs.edit().putBoolean(onlineKey(uid), enabled).apply()
         changes.update { it + 1 }
     }
+
+    override fun clear(uid: String) {
+        prefs.edit().remove(receiptsKey(uid)).remove(onlineKey(uid)).commit()
+        changes.update { it + 1 }
+    }
+
+    private fun onlineKey(uid: String) = "online_status_$uid"
 
     private fun receiptsKey(uid: String) = "read_receipts_$uid"
 }

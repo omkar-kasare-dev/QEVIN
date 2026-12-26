@@ -88,6 +88,7 @@ fun SettingsScreen(
     var showTheme by remember { mutableStateOf(false) }
     val themeMode by viewModel.themeMode.collectAsState()
     val readReceipts by viewModel.readReceipts.collectAsState()
+    val onlineStatus by viewModel.onlineStatus.collectAsState()
     val supportReady = SupportLinks.SUPPORT_EMAIL.contains('@')
 
     LaunchedEffect(viewModel) {
@@ -179,9 +180,10 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingsRow(
                         icon = Icons.Outlined.Visibility,
-                        title = "Last seen & online",
-                        subtitle = "Choose who can see when you're online",
-                        soon = true
+                        title = "Online status",
+                        subtitle = "When off, you won't share or see it",
+                        trailing = if (onlineStatus) "On" else "Off",
+                        onClick = viewModel::toggleOnlineStatus
                     )
                     SettingsDivider()
                     SettingsRow(

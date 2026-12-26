@@ -849,6 +849,9 @@ class ConversationViewModel @Inject constructor(
             presenceFlow(otherUid)
         ) { conversation, profile, online ->
             buildState(otherUid, conversation, profile, online)
+        }.combine(privacySettings.observeOnlineStatus(uid)) { state, share ->
+            if (share || state.isGroup) state
+            else state.copy(isOnline = false, statusLabel = null)
         }
     }
 

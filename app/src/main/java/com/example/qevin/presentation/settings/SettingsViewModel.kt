@@ -57,6 +57,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
     //----
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val onlineStatus: StateFlow<Boolean> = authRepository.currentUser
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { uid ->
+            if (uid == null) flowOf(true) else privacySettings.observeOnlineStatus(uid)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
+    fun toggleOnlineStatus() {
+        viewModelScope.launch {
+            val uid = authRepository.currentUser.first()?.id ?: return@launch
+            privacySettings.setOnlineStatus(uid, !privacySettings.onlineStatusEnabled(uid))
+        }
+    }
+    //--
 
     /** Removes recent searches on this device for the signed-in user. */
     fun clearSearchHistory() {
