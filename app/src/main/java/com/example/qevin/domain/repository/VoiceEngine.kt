@@ -1,0 +1,19 @@
+package com.example.qevin.domain.repository
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class MediaState { IDLE, CONNECTING, CONNECTED, FAILED }
+
+interface VoiceEngine {
+    val state: StateFlow<MediaState>
+    fun start()
+    suspend fun createOffer(): String
+    suspend fun createAnswer(offer: String): String
+    suspend fun acceptAnswer(answer: String)
+    fun localCandidates(): Flow<IceData>
+    fun addRemoteCandidate(ice: IceData)
+    fun setMuted(muted: Boolean)
+    fun setSpeaker(on: Boolean)
+    fun close()
+}

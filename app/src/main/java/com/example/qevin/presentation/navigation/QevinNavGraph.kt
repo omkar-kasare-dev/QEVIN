@@ -1,5 +1,6 @@
 package com.example.qevin.presentation.navigation
 
+import android.annotation.SuppressLint
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import com.example.qevin.feature.auth.RegisterScreen
 import com.example.qevin.feature.auth.login.LoginNavigationEvent
 import com.example.qevin.feature.auth.login.LoginViewModel
 import com.example.qevin.feature.auth.register.RegisterViewModel
+import com.example.qevin.presentation.call.CallViewModel
 import com.example.qevin.presentation.calls.CallsScreen
 import com.example.qevin.presentation.conversation.ConversationScreen
 import com.example.qevin.presentation.conversation.NewConversationScreen
@@ -45,9 +47,10 @@ import kotlinx.coroutines.flow.first
 import com.example.qevin.presentation.settings.BlockedUsersScreen
 import com.example.qevin.presentation.settings.components.PrivacyPolicyScreen
 import com.example.qevin.presentation.calls.CAMERA_TEST_ROUTE
-import com.example.qevin.presentation.calls.CallViewModel
+
 import com.example.qevin.presentation.calls.CameraTestScreen
 
+@SuppressLint("ContextCastToActivity")
 @Composable
 fun QevinNavGraph(
     navController: NavHostController,

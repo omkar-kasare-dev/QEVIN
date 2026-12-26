@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
+import com.example.qevin.domain.repository.IceData
+import com.google.firebase.firestore.DocumentChange
 
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore
@@ -18,7 +20,7 @@ class CallSignalingRepositoryImpl @Inject constructor(
     private val calls = firestore.collection("calls")
 
     // Transactions fail when offline, so no stale call is queued for later.
-    override suspend fun start(callerId: String, calleeId: String): String {
+    override suspend fun start(callerId: String, calleeId: String, offer: String): String {
         val ref = calls.document()
         firestore.runTransaction { transaction ->
             transaction.set(
@@ -27,6 +29,7 @@ class CallSignalingRepositoryImpl @Inject constructor(
                     "callerId" to callerId,
                     "calleeId" to calleeId,
                     "status" to "ringing",
+                    "offer" to offer,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -34,6 +37,52 @@ class CallSignalingRepositoryImpl @Inject constructor(
             Unit
         }.await()
         return ref.id
+    }
+
+    override suspend fun accept(callId: String, answer: String) {
+        firestore.runTransaction { transaction ->
+            transaction.update(
+                calls.document(callId),
+                mapOf(
+                    "status" to "accepted",
+                    "answer" to answer,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            Unit
+        }.await()
+    }
+
+    override suspend fun addCandidate(callId: String, senderId: String, ice: IceData) {
+        calls.document(callId).collection("candidates").add(
+            mapOf(
+                "senderId" to senderId,
+                "candidate" to ice.candidate,
+                "sdpMid" to ice.sdpMid,
+                "sdpMLineIndex" to ice.sdpMLineIndex
+            )
+        ).await()
+    }
+
+    override fun observeCandidates(callId: String, myUid: String): Flow<IceData> = callbackFlow {
+        val listener = calls.document(callId).collection("candidates")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                snapshot?.documentChanges.orEmpty()
+                    .filter { it.type == DocumentChange.Type.ADDED }
+                    .map { it.document }
+                    .filter { it.getString("senderId") != myUid }
+                    .forEach { doc ->
+                        val candidate = doc.getString("candidate") ?: return@forEach
+                        val mid = doc.getString("sdpMid") ?: return@forEach
+                        val index = doc.getLong("sdpMLineIndex") ?: return@forEach
+                        trySend(IceData(candidate, mid, index.toInt()))
+                    }
+            }
+        awaitClose { listener.remove() }
     }
 
     override suspend fun setStatus(callId: String, status: String) {
@@ -82,6 +131,9 @@ class CallSignalingRepositoryImpl @Inject constructor(
             "createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
         ) ?: return null
 
-        return CallSession(document.id, callerId, calleeId, status, createdAt.toDate().time)
+        return CallSession(
+            document.id, callerId, calleeId, status, createdAt.toDate().time,
+            document.getString("offer"), document.getString("answer")
+        )
     }
 }

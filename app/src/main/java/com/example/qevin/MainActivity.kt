@@ -23,8 +23,9 @@ import com.example.qevin.core.designsystem.theme.isQevinDark
 import com.example.qevin.domain.repository.ThemeRepository
 import javax.inject.Inject
 import com.example.qevin.domain.repository.AppLockRepository
+import com.example.qevin.presentation.call.CallHost
 import com.example.qevin.presentation.security.AppLockGate
-import com.example.qevin.presentation.calls.CallHost
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var themeRepository: ThemeRepository

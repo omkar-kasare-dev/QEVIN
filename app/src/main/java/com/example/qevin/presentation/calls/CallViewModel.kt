@@ -1,21 +1,19 @@
-package com.example.qevin.presentation.calls
+package com.example.qevin.presentation.call
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.qevin.domain.model.ConversationIds
-import com.example.qevin.domain.repository.AuthRepository
-import com.example.qevin.domain.repository.CallSession
-import com.example.qevin.domain.repository.CallSignalingRepository
-import com.example.qevin.domain.repository.ProfileRepository
+import com.example.qevin.domain.repository.*
+import com.google.firebase.firestore.FirebaseFirestoreException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.google.firebase.firestore.FirebaseFirestoreException
 
 data class CallUi(val call: CallSession, val incoming: Boolean, val name: String)
 
@@ -24,25 +22,63 @@ data class CallUi(val call: CallSession, val incoming: Boolean, val name: String
 class CallViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val calls: CallSignalingRepository,
-    private val profiles: ProfileRepository
+    private val profiles: ProfileRepository,
+    private val engine: VoiceEngine
 ) : ViewModel() {
 
     private val activeId = MutableStateFlow<String?>(null)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val events = _events.asSharedFlow()
-    private var starting = false
+
+    /** A chat the person wants to call, waiting for microphone permission. */
+    private val _dialRequest = MutableStateFlow<String?>(null)
+    val dialRequest = _dialRequest.asStateFlow()
+
+    private val _muted = MutableStateFlow(false)
+    val muted = _muted.asStateFlow()
+    private val _speaker = MutableStateFlow(false)
+    val speaker = _speaker.asStateFlow()
+    val media = engine.state
+
+    private var setupJob: Job? = null
+    private var sendJob: Job? = null
+    private var receiveJob: Job? = null
+    private var timeoutJob: Job? = null
+    private var busy = false
+    private var answerApplied = false
 
     val state: StateFlow<CallUi?> = auth.currentUser
         .map { it?.id }
         .distinctUntilChanged()
-        .flatMapLatest { uid -> if (uid == null) flowOf(null) else observeFor(uid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+        .flatMapLatest { uid ->
+            if (uid == null) {
+                release()
+                flowOf(null)
+            } else {
+                observeFor(uid)
+            }
+        }
+        // Eager: hang-ups are noticed even while the screen is locked.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        viewModelScope.launch { state.collect { it?.let(::applyAnswer) } }
+        viewModelScope.launch {
+            engine.state.collect { mediaState ->
+                if (mediaState == MediaState.FAILED) {
+                    _events.tryEmit("Couldn't connect the call on this network.")
+                    activeId.value?.let(::hangUp)
+                }
+            }
+        }
+    }
 
     private fun observeFor(uid: String): Flow<CallUi?> {
         val active = activeId.flatMapLatest { id ->
             if (id == null) flowOf(null) else calls.observe(id).onEach { call ->
                 if (call == null || call.status == "ended" || call.status == "declined") {
                     activeId.value = null
+                    release()
                     _events.tryEmit(
                         if (call?.status == "declined") "Call declined." else "Call ended."
                     )
@@ -66,15 +102,26 @@ class CallViewModel @Inject constructor(
                 }
             }
             .catch {
-                Log.w(TAG, "Call listener failed: ${it.javaClass.simpleName}")
+                log("Listener", it)
                 emit(null)
             }
     }
 
     fun startCall(conversationId: String) {
-        if (starting || activeId.value != null) return
-        starting = true
-        viewModelScope.launch {
+        if (!busy && activeId.value == null) _dialRequest.value = conversationId
+    }
+
+    fun cancelDial() {
+        _dialRequest.value = null
+    }
+
+    fun dial() {
+        val conversationId = _dialRequest.value ?: return
+        _dialRequest.value = null
+        if (busy || activeId.value != null) return
+        busy = true
+
+        setupJob = viewModelScope.launch {
             try {
                 val uid = auth.currentUser.first()?.id ?: return@launch
                 val other = ConversationIds.otherParticipant(conversationId, uid)
@@ -82,35 +129,122 @@ class CallViewModel @Inject constructor(
                     _events.tryEmit("Voice calls work in one-to-one chats only.")
                     return@launch
                 }
-                val id = calls.start(uid, other)
+                engine.start()
+                val offer = engine.createOffer()
+                val id = calls.start(uid, other, offer)
                 activeId.value = id
-                // Give up if nobody answers.
-                launch {
+                sendCandidates(id, uid)
+
+                timeoutJob = viewModelScope.launch {
                     delay(45_000L)
-                    val call = calls.observe(id).first()
-                    if (call?.status == "ringing") update(id, "ended")
+                    if (calls.observe(id).first()?.status == "ringing") hangUp(id)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val reason = (e as? FirebaseFirestoreException)?.code?.name
-                    ?: e.javaClass.simpleName
-                Log.w(TAG, "Start failed: $reason")
+                log("Start", e)
+                release()
                 _events.tryEmit("Couldn't start the call.")
             } finally {
-                starting = false
+                busy = false
             }
         }
     }
 
-    fun accept(callId: String) {
-        activeId.value = callId
-        update(callId, "accepted")
+    fun accept() {
+        val call = state.value?.call ?: return
+        val offer = call.offer ?: return
+        if (busy) return
+        busy = true
+        activeId.value = call.id
+
+        setupJob = viewModelScope.launch {
+            try {
+                engine.start()
+                calls.accept(call.id, engine.createAnswer(offer))
+                sendCandidates(call.id, call.calleeId)
+                receiveJob = viewModelScope.launch { receiveCandidates(call.id, call.calleeId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Answer", e)
+                _events.tryEmit("Couldn't answer the call.")
+                hangUp(call.id)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    // Caller side: connect once the other person has answered.
+    private fun applyAnswer(ui: CallUi) {
+        val answer = ui.call.answer ?: return
+        if (ui.incoming || ui.call.status != "accepted" || answerApplied) return
+        if (ui.call.id != activeId.value) return
+        answerApplied = true
+        timeoutJob?.cancel()
+
+        receiveJob = viewModelScope.launch {
+            try {
+                engine.acceptAnswer(answer)
+                receiveCandidates(ui.call.id, ui.call.callerId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Connect", e)
+                hangUp(ui.call.id)
+            }
+        }
+    }
+
+    private fun sendCandidates(callId: String, myUid: String) {
+        sendJob = viewModelScope.launch {
+            engine.localCandidates().collect { ice ->
+                try {
+                    calls.addCandidate(callId, myUid, ice)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("Candidate", e)
+                }
+            }
+        }
+    }
+
+    private suspend fun receiveCandidates(callId: String, myUid: String) {
+        calls.observeCandidates(callId, myUid)
+            .catch { log("Candidates", it) }
+            .collect(engine::addRemoteCandidate)
+    }
+
+    fun toggleMute() {
+        _muted.value = !_muted.value
+        engine.setMuted(_muted.value)
+    }
+
+    fun toggleSpeaker() {
+        _speaker.value = !_speaker.value
+        engine.setSpeaker(_speaker.value)
     }
 
     fun decline(callId: String) = update(callId, "declined")
 
-    fun hangUp(callId: String) = update(callId, "ended")
+    fun hangUp(callId: String) {
+        release()
+        update(callId, "ended")
+    }
+
+    private fun release() {
+        setupJob?.cancel()
+        sendJob?.cancel()
+        receiveJob?.cancel()
+        timeoutJob?.cancel()
+        engine.close()
+        answerApplied = false
+        busy = false
+        _muted.value = false
+        _speaker.value = false
+    }
 
     private fun update(callId: String, status: String) {
         viewModelScope.launch {
@@ -119,13 +253,18 @@ class CallViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Update failed: ${e.javaClass.simpleName}")
+                log("Update", e)
                 _events.tryEmit("Couldn't update the call.")
             }
         }
     }
 
-    private companion object {
-        const val TAG = "QEVIN_CALL"
+    private fun log(step: String, e: Throwable) {
+        val reason = (e as? FirebaseFirestoreException)?.code?.name ?: e.javaClass.simpleName
+        Log.w("QEVIN_CALL", "$step failed: $reason")
+    }
+
+    override fun onCleared() {
+        release()
     }
 }
