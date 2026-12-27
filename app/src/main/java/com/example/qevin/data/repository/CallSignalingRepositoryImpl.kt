@@ -12,7 +12,12 @@ import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import com.example.qevin.domain.repository.IceData
 import com.google.firebase.firestore.DocumentChange
-
+import com.example.qevin.data.remote.model.CallHistoryDocument
+import com.example.qevin.domain.model.CallDirection
+import com.example.qevin.domain.model.CallStatus
+import com.example.qevin.domain.model.CallType
+import com.example.qevin.domain.model.ConversationIds
+import com.google.firebase.firestore.Transaction
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore
 ) : CallSignalingRepository {
@@ -86,13 +91,61 @@ class CallSignalingRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setStatus(callId: String, status: String) {
+        val ref = calls.document(callId)
         firestore.runTransaction { transaction ->
+            val call = transaction.get(ref)
+            val current = call.getString("status")
+            // Already finished by the other phone: nothing to do.
+            if (current != "ringing" && current != "accepted") return@runTransaction Unit
+
             transaction.update(
-                calls.document(callId),
+                ref,
                 mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
             )
+            if (status == "ended" || status == "declined") {
+                writeHistory(transaction, call, status)
+            }
             Unit
         }.await()
+    }
+
+    private fun writeHistory(transaction: Transaction, call: DocumentSnapshot, status: String) {
+        val callerId = call.getString("callerId") ?: return
+        val calleeId = call.getString("calleeId") ?: return
+        val answered = call.getString("status") == "accepted"
+        // For answered calls, the last update was the answer.
+        val startedAt = call.getTimestamp(if (answered) "updatedAt" else "createdAt") ?: return
+
+        val result = when {
+            answered -> CallStatus.COMPLETED
+            status == "declined" -> CallStatus.REJECTED
+            else -> CallStatus.MISSED
+        }
+
+        listOf(callerId, calleeId).forEach { owner ->
+            val direction =
+                if (owner == callerId) CallDirection.OUTGOING else CallDirection.INCOMING
+
+            val record = firestore
+                .collection(CallHistoryDocument.USERS_COLLECTION)
+                .document(owner)
+                .collection(CallHistoryDocument.COLLECTION)
+                .document(call.id)
+
+            transaction.set(
+                record,
+                mapOf(
+                    "callType" to CallType.AUDIO.value,
+                    "direction" to direction.value,
+                    "status" to result.value,
+                    "participants" to listOf(callerId, calleeId),
+                    "conversationId" to ConversationIds.direct(callerId, calleeId),
+                    CallHistoryDocument.FIELD_STARTED_AT to startedAt,
+                    "endedAt" to FieldValue.serverTimestamp(),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
     }
 
     override fun observe(callId: String): Flow<CallSession?> = callbackFlow {
