@@ -23,7 +23,8 @@ class CallViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val calls: CallSignalingRepository,
     private val profiles: ProfileRepository,
-    private val engine: VoiceEngine
+    private val engine: VoiceEngine,
+    private val alerts: CallAlerts
 ) : ViewModel() {
 
     private val activeId = MutableStateFlow<String?>(null)
@@ -70,6 +71,21 @@ class CallViewModel @Inject constructor(
                     activeId.value?.let(::hangUp)
                 }
             }
+        }
+
+        viewModelScope.launch {
+            state.collect { ui ->
+                val phase = when {
+                    ui == null -> CallPhase.NONE
+                    ui.call.status == "accepted" -> CallPhase.ACTIVE
+                    ui.incoming -> CallPhase.INCOMING
+                    else -> CallPhase.OUTGOING
+                }
+                alerts.show(phase, ui?.name.orEmpty())
+            }
+        }
+        viewModelScope.launch {
+            alerts.hangUpRequests.collect { activeId.value?.let(::hangUp) }
         }
     }
 
@@ -266,5 +282,6 @@ class CallViewModel @Inject constructor(
 
     override fun onCleared() {
         release()
+        alerts.show(CallPhase.NONE, "")
     }
 }

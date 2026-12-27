@@ -1,13 +1,7 @@
-package com.example.qevin.presentation.call
+package com.example.qevin.presentation.calls
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.RingtoneManager
-import android.media.ToneGenerator
-import android.os.VibrationEffect
-import android.os.VibratorManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +17,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.qevin.core.designsystem.color.QevinColors
 import com.example.qevin.domain.repository.MediaState
+import com.example.qevin.presentation.call.CallViewModel
 
 @Composable
 fun CallHost(viewModel: CallViewModel = hiltViewModel()) {
@@ -41,22 +36,29 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel()) {
         context, "Allow microphone access in phone settings to make calls.", Toast.LENGTH_LONG
     ).show()
 
+    val callPermissions = arrayOf(
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.POST_NOTIFICATIONS
+    )
     val dialPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) viewModel.dial() else {
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (hasMic()) viewModel.dial() else {
             viewModel.cancelDial()
             micDenied()
         }
     }
     val answerPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) viewModel.accept() else micDenied() }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { if (hasMic()) viewModel.accept() else micDenied() }
+
+    fun hasAll() = callPermissions.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     LaunchedEffect(dialRequest) {
         if (dialRequest != null) {
-            if (hasMic()) viewModel.dial()
-            else dialPermission.launch(Manifest.permission.RECORD_AUDIO)
+            if (hasAll()) viewModel.dial() else dialPermission.launch(callPermissions)
         }
     }
 
@@ -69,7 +71,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel()) {
     val ringing = ui.call.status == "ringing"
     val ringingForMe = ui.incoming && ringing
 
-    CallSounds(context, incoming = ringingForMe, outgoing = !ui.incoming && ringing)
+  //  CallSounds(context, incoming = ringingForMe, outgoing = !ui.incoming && ringing)
 
     AlertDialog(
         onDismissRequest = {},
@@ -104,8 +106,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel()) {
         confirmButton = {
             if (ringingForMe) {
                 TextButton(onClick = {
-                    if (hasMic()) viewModel.accept()
-                    else answerPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    if (hasAll()) viewModel.accept() else answerPermission.launch(callPermissions)
                 }) { Text("Answer", color = QevinColors.Success) }
             }
         },
@@ -118,7 +119,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel()) {
         }
     )
 }
-
+/*
 /** Plays only while this is on screen, and stops as soon as the call changes. */
 @Composable
 private fun CallSounds(context: Context, incoming: Boolean, outgoing: Boolean) {
@@ -161,3 +162,5 @@ private fun CallSounds(context: Context, incoming: Boolean, outgoing: Boolean) {
         }
     }
 }
+
+ */

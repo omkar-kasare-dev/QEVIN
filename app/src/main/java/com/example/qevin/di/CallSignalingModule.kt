@@ -8,7 +8,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import com.example.qevin.data.call.WebRtcVoiceEngine
 import com.example.qevin.domain.repository.VoiceEngine
-
+import com.example.qevin.data.call.AndroidCallAlerts
+import com.example.qevin.domain.repository.CallAlerts
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class CallSignalingModule {
@@ -17,4 +18,8 @@ abstract class CallSignalingModule {
 
     @Binds
     abstract fun bindVoiceEngine(impl: WebRtcVoiceEngine): VoiceEngine
+
+    @Binds
+    abstract fun bindCallAlerts(impl: AndroidCallAlerts): CallAlerts
+
 }
