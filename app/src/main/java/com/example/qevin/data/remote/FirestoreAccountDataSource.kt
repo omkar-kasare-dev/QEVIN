@@ -28,7 +28,7 @@ class FirestoreAccountDataSource @Inject constructor(
     suspend fun deleteUserData(uid: String) {
         require(uid.isNotBlank()) { "User ID cannot be empty." }
         val user = firestore.collection("users").document(uid)
-
+        deleteCalls(uid)
         deleteAll(user.collection("blocks").get(Source.SERVER).await().documents.map { it.reference })
         deleteAll(user.collection("callHistory").get(Source.SERVER).await().documents.map { it.reference })
         deleteAll(listOf(user.collection("keys").document("backup")))
@@ -47,6 +47,29 @@ class FirestoreAccountDataSource @Inject constructor(
                 chunk.forEach { transaction.delete(it) }
                 true
             }.await()
+        }
+    }
+
+    // Candidates go first: the rules need the parent call to still exist.
+    private suspend fun deleteCalls(uid: String) {
+        val calls = firestore.collection("calls")
+
+        listOf("callerId", "calleeId").forEach { field ->
+            val found = calls.whereEqualTo(field, uid)
+                .get(Source.SERVER)
+                .await()
+                .documents
+
+            found.forEach { call ->
+                val candidates = call.reference.collection("candidates")
+                    .get(Source.SERVER)
+                    .await()
+                    .documents
+                    .map { it.reference }
+                deleteAll(candidates)
+            }
+
+            deleteAll(found.map { it.reference })
         }
     }
 
