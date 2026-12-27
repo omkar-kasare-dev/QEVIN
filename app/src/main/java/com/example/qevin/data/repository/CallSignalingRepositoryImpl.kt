@@ -18,6 +18,7 @@ import com.example.qevin.domain.model.CallStatus
 import com.example.qevin.domain.model.CallType
 import com.example.qevin.domain.model.ConversationIds
 import com.google.firebase.firestore.Transaction
+import kotlinx.coroutines.CancellationException
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore
 ) : CallSignalingRepository {
@@ -25,7 +26,7 @@ class CallSignalingRepositoryImpl @Inject constructor(
     private val calls = firestore.collection("calls")
 
     // Transactions fail when offline, so no stale call is queued for later.
-    override suspend fun start(callerId: String, calleeId: String, offer: String): String {
+    override suspend fun start(callerId: String, calleeId: String, offer: String,video: Boolean): String {
         val ref = calls.document()
         firestore.runTransaction { transaction ->
             transaction.set(
@@ -35,6 +36,7 @@ class CallSignalingRepositoryImpl @Inject constructor(
                     "calleeId" to calleeId,
                     "status" to "ringing",
                     "offer" to offer,
+                    "video" to video,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -92,21 +94,28 @@ class CallSignalingRepositoryImpl @Inject constructor(
 
     override suspend fun setStatus(callId: String, status: String) {
         val ref = calls.document(callId)
+        val finishing = status == "ended" || status == "declined"
+
         firestore.runTransaction { transaction ->
             val call = transaction.get(ref)
             val current = call.getString("status")
             // Already finished by the other phone: nothing to do.
             if (current != "ringing" && current != "accepted") return@runTransaction Unit
 
-            transaction.update(
-                ref,
-                mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
+            val changes = mutableMapOf<String, Any>(
+                "status" to status,
+                "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (status == "ended" || status == "declined") {
-                writeHistory(transaction, call, status)
+            if (finishing) {
+                changes["offer"] = FieldValue.delete()
+                changes["answer"] = FieldValue.delete()
             }
+            transaction.update(ref, changes)
+            if (finishing) writeHistory(transaction, call, status)
             Unit
         }.await()
+
+        if (finishing) deleteCandidates(callId)
     }
 
     private fun writeHistory(transaction: Transaction, call: DocumentSnapshot, status: String) {
@@ -135,7 +144,11 @@ class CallSignalingRepositoryImpl @Inject constructor(
             transaction.set(
                 record,
                 mapOf(
-                    "callType" to CallType.AUDIO.value,
+                    "callType" to if (call.getBoolean("video") == true) {
+                        CallType.VIDEO.value
+                    } else {
+                        CallType.AUDIO.value
+                    },
                     "direction" to direction.value,
                     "status" to result.value,
                     "participants" to listOf(callerId, calleeId),
@@ -145,6 +158,22 @@ class CallSignalingRepositoryImpl @Inject constructor(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )
+        }
+    }
+
+    // Best effort: the call has already ended if this fails.
+    private suspend fun deleteCandidates(callId: String) {
+        try {
+            val found = calls.document(callId).collection("candidates").get().await()
+            found.documents.chunked(400).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("QEVIN_CALL", "Cleanup failed: ${e.javaClass.simpleName}")
         }
     }
 
@@ -186,7 +215,8 @@ class CallSignalingRepositoryImpl @Inject constructor(
 
         return CallSession(
             document.id, callerId, calleeId, status, createdAt.toDate().time,
-            document.getString("offer"), document.getString("answer")
+            document.getString("offer"), document.getString("answer"),
+            document.getBoolean("video") == true
         )
     }
 }

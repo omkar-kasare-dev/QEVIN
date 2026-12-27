@@ -9,13 +9,14 @@ data class CallSession(
     val status: String, // ringing, accepted, declined, ended
     val createdAt: Long,
     val offer: String?,
-    val answer: String?
+    val answer: String?,
+    val video: Boolean
 )
 
 data class IceData(val candidate: String, val sdpMid: String, val sdpMLineIndex: Int)
 
 interface CallSignalingRepository {
-    suspend fun start(callerId: String, calleeId: String, offer: String): String
+    suspend fun start(callerId: String, calleeId: String, offer: String, video: Boolean): String
     suspend fun accept(callId: String, answer: String)
     suspend fun setStatus(callId: String, status: String)
     fun observe(callId: String): Flow<CallSession?>

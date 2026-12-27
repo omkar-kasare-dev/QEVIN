@@ -3,6 +3,7 @@ package com.example.qevin.presentation.call
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.call.CallVideoViews
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.repository.*
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class DialRequest(val conversationId: String, val video: Boolean)
 data class CallUi(val call: CallSession, val incoming: Boolean, val name: String)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -24,7 +26,8 @@ class CallViewModel @Inject constructor(
     private val calls: CallSignalingRepository,
     private val profiles: ProfileRepository,
     private val engine: VoiceEngine,
-    private val alerts: CallAlerts
+    private val alerts: CallAlerts,
+    val videoViews: CallVideoViews
 ) : ViewModel() {
 
     private val activeId = MutableStateFlow<String?>(null)
@@ -32,8 +35,10 @@ class CallViewModel @Inject constructor(
     val events = _events.asSharedFlow()
 
     /** A chat the person wants to call, waiting for microphone permission. */
-    private val _dialRequest = MutableStateFlow<String?>(null)
+    private val _dialRequest = MutableStateFlow<DialRequest?>(null)
     val dialRequest = _dialRequest.asStateFlow()
+    private val _cameraOn = MutableStateFlow(true)
+    val cameraOn = _cameraOn.asStateFlow()
 
     private val _muted = MutableStateFlow(false)
     val muted = _muted.asStateFlow()
@@ -123,8 +128,27 @@ class CallViewModel @Inject constructor(
             }
     }
 
-    fun startCall(conversationId: String) {
-        if (!busy && activeId.value == null) _dialRequest.value = conversationId
+    fun startCall(conversationId: String, video: Boolean = false) {
+        if (!busy && activeId.value == null) {
+            _dialRequest.value = DialRequest(conversationId, video)
+        }
+    }
+
+    fun toggleCamera() {
+        _cameraOn.value = !_cameraOn.value
+        engine.setCameraEnabled(_cameraOn.value)
+    }
+
+    fun switchCamera() = engine.switchCamera()
+
+    fun setVideoVisible(visible: Boolean) = engine.setVideoVisible(visible)
+
+    private fun startMedia(video: Boolean) {
+        engine.start(video)
+        if (video) {
+            _speaker.value = true
+            engine.setSpeaker(true)
+        }
     }
 
     fun cancelDial() {
@@ -132,22 +156,21 @@ class CallViewModel @Inject constructor(
     }
 
     fun dial() {
-        val conversationId = _dialRequest.value ?: return
-        _dialRequest.value = null
+        val request = _dialRequest.value ?: return
         if (busy || activeId.value != null) return
         busy = true
 
         setupJob = viewModelScope.launch {
             try {
                 val uid = auth.currentUser.first()?.id ?: return@launch
-                val other = ConversationIds.otherParticipant(conversationId, uid)
+                val other = ConversationIds.otherParticipant(request.conversationId, uid)
                 if (other == null) {
-                    _events.tryEmit("Voice calls work in one-to-one chats only.")
+                    _events.tryEmit("Calls work in one-to-one chats only.")
                     return@launch
                 }
-                engine.start()
+                startMedia(request.video)
                 val offer = engine.createOffer()
-                val id = calls.start(uid, other, offer)
+                val id = calls.start(uid, other, offer, request.video)
                 activeId.value = id
                 sendCandidates(id, uid)
 
@@ -176,7 +199,7 @@ class CallViewModel @Inject constructor(
 
         setupJob = viewModelScope.launch {
             try {
-                engine.start()
+                startMedia(call.video)
                 calls.accept(call.id, engine.createAnswer(offer))
                 sendCandidates(call.id, call.calleeId)
                 receiveJob = viewModelScope.launch { receiveCandidates(call.id, call.calleeId) }
@@ -260,6 +283,7 @@ class CallViewModel @Inject constructor(
         busy = false
         _muted.value = false
         _speaker.value = false
+        _cameraOn.value = true
     }
 
     private fun update(callId: String, status: String) {

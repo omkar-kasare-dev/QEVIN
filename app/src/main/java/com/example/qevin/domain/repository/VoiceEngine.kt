@@ -7,7 +7,10 @@ enum class MediaState { IDLE, CONNECTING, CONNECTED, FAILED }
 
 interface VoiceEngine {
     val state: StateFlow<MediaState>
-    fun start()
+    fun start(video: Boolean)
+    fun setCameraEnabled(enabled: Boolean)
+    fun setVideoVisible(visible: Boolean)
+    fun switchCamera()
     suspend fun createOffer(): String
     suspend fun createAnswer(offer: String): String
     suspend fun acceptAnswer(answer: String)

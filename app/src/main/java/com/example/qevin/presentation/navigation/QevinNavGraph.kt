@@ -46,9 +46,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.example.qevin.presentation.settings.BlockedUsersScreen
 import com.example.qevin.presentation.settings.components.PrivacyPolicyScreen
-import com.example.qevin.presentation.calls.CAMERA_TEST_ROUTE
 
-import com.example.qevin.presentation.calls.CameraTestScreen
 
 @SuppressLint("ContextCastToActivity")
 @Composable
@@ -336,9 +334,10 @@ fun QevinNavGraph(
                 onVoiceCallClick = {
                     callViewModel.startCall(conversationId)
                                    },
-                onVideoCallClick = {
-                    navController.navigate(CAMERA_TEST_ROUTE)
-                },
+                onVideoCallClick =
+                    {
+                        callViewModel.startCall(conversationId, video = true)
+                    },
                 onMoreClick = {
                     navController.navigate(AppRoute.groupInfo(conversationId))
                 }
@@ -509,10 +508,7 @@ fun QevinNavGraph(
             )
         }
 
-        // 16. Video Call test Screen
-        composable(CAMERA_TEST_ROUTE) {
-            CameraTestScreen(onClose = { navController.popBackStack() })
-        }
+
     }
 }
 

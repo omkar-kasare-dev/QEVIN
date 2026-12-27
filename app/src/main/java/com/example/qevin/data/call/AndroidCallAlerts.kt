@@ -164,6 +164,6 @@ class AndroidCallAlerts @Inject constructor(
         const val ONGOING_ID = 41
         private const val INCOMING_ID = 42
         private const val ONGOING = "calls_ongoing"
-        private const val INCOMING = "calls_incoming"
+        private const val INCOMING = "Incoming call. Tap to open QEVIN."
     }
 }

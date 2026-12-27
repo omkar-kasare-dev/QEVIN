@@ -1,5 +1,6 @@
 package com.example.qevin.di
 
+import com.example.qevin.core.call.CallVideoViews
 import com.example.qevin.data.repository.CallSignalingRepositoryImpl
 import com.example.qevin.domain.repository.CallSignalingRepository
 import dagger.Binds
@@ -21,5 +22,8 @@ abstract class CallSignalingModule {
 
     @Binds
     abstract fun bindCallAlerts(impl: AndroidCallAlerts): CallAlerts
+
+    @Binds
+    abstract fun bindCallVideoViews(impl: WebRtcVoiceEngine): CallVideoViews
 
 }
