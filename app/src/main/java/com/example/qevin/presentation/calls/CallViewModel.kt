@@ -67,6 +67,7 @@ class CallViewModel @Inject constructor(
         // Eager: hang-ups are noticed even while the screen is locked.
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+
     init {
         viewModelScope.launch { state.collect { it?.let(::applyAnswer) } }
         viewModelScope.launch {
@@ -129,6 +130,7 @@ class CallViewModel @Inject constructor(
     }
 
     fun startCall(conversationId: String, video: Boolean = false) {
+
         if (!busy && activeId.value == null) {
             _dialRequest.value = DialRequest(conversationId, video)
         }
@@ -156,7 +158,8 @@ class CallViewModel @Inject constructor(
     }
 
     fun dial() {
-        val request = _dialRequest.value ?: return
+        // Takes the request and clears it, so it can only be used once.
+        val request = _dialRequest.getAndUpdate { null } ?: return
         if (busy || activeId.value != null) return
         busy = true
 
