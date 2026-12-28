@@ -99,6 +99,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.example.qevin.presentation.security.SafetyNumberDialog
 import com.example.qevin.core.designsystem.color.QevinDarkPalette
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 @Composable
 fun ConversationScreen(
     conversationId: String,
@@ -133,7 +135,7 @@ fun ConversationScreen(
     }
 
     var messageText by remember(conversationId) {
-        mutableStateOf("")
+        mutableStateOf(viewModel.savedDraft())
     }
 //------------------------------
     var actionTarget by remember(conversationId) { mutableStateOf<MessageUiModel?>(null) }
@@ -912,6 +914,10 @@ private fun MessageComposer(
     onValueChange: (String) -> Unit,
     onSendClick: () -> Unit
 ) {
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // Follows changes made outside the box, such as clearing after Send.
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -948,8 +954,13 @@ private fun MessageComposer(
             Spacer(modifier = Modifier.width(10.dp))
 
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = field,
+                onValueChange = {
+                    if (it.text.length <= 4000) {
+                        field = it
+                        if (it.text != value) onValueChange(it.text)
+                    }
+                },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
                 textStyle = TextStyle(

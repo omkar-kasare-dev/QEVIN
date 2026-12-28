@@ -82,4 +82,8 @@ interface MessageRepository {
      * server). Newest first. Finds nothing for chats not opened yet.
      */
     fun searchLoadedMessages(uid: String, term: String, limit: Int): List<MessageSearchHit>
+
+    /** Unsent text for one chat. Memory only. */
+    fun draft(conversationId: String): String
+    fun saveDraft(conversationId: String, text: String)
 }

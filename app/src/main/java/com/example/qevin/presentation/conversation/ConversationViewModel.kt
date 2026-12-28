@@ -336,6 +336,7 @@ class ConversationViewModel @Inject constructor(
 
     /** Call on every change of the message box. */
     fun onTextChanged(text: String) {
+        messageRepository.saveDraft(conversationId, text)
         if (removedFromGroup.value) return
         val uid = myUid ?: return
 
@@ -392,6 +393,7 @@ class ConversationViewModel @Inject constructor(
         val body = text.trim()
         if (body.isEmpty()) return
         stopTyping()
+        messageRepository.saveDraft(conversationId, "")
 
         viewModelScope.launch {
             val uid = authRepository.currentUser.first()?.id
@@ -996,6 +998,8 @@ class ConversationViewModel @Inject constructor(
 
     private fun isRemote(url: String) =
         url.startsWith("http://") || url.startsWith("https://")
+
+    fun savedDraft(): String = messageRepository.draft(conversationId)
 
     private fun initialsOf(name: String): String =
         name.trim().split(Regex("\\s+"))

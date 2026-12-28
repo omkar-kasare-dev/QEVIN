@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -234,9 +235,19 @@ class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    // Drafts contract implementation
+    private val drafts = ConcurrentHashMap<String, String>()
+
+    override fun draft(conversationId: String): String = drafts[conversationId].orEmpty()
+
+    override fun saveDraft(conversationId: String, text: String) {
+        if (text.isBlank()) drafts.remove(conversationId) else drafts[conversationId] = text
+    }
+
     override fun clearLocalCaches() {
         synchronized(plaintextCache) { plaintextCache.clear() }
         keyDirectory.clear()
+        drafts.clear()
     }
 
     override fun searchLoadedMessages(
