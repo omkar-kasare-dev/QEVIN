@@ -16,11 +16,12 @@ import com.google.firebase.firestore.FieldPath
 
 import com.google.firebase.firestore.DocumentSnapshot
 import kotlinx.coroutines.flow.flowOf
-
+import com.google.firebase.auth.FirebaseAuth
 
 @Singleton
 class FirestoreProfileDataSource @Inject constructor(
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val auth: FirebaseAuth
 ) {
 
     private val usersCollection =
@@ -127,9 +128,9 @@ class FirestoreProfileDataSource @Inject constructor(
             .get()
             .await()
 
-        return snapshot
-            .toObject(UserProfileDocument::class.java)
-            ?.toDomain()
+        return withMyContact(
+            snapshot.toObject(UserProfileDocument::class.java)?.toDomain()
+        )
     }
 
     // Observe real-time profile changes.
@@ -154,7 +155,7 @@ class FirestoreProfileDataSource @Inject constructor(
                         .toObject(UserProfileDocument::class.java)
                         ?.toDomain()
 
-                    trySend(profile)
+                    trySend(withMyContact(profile))
                 }
 
             awaitClose {
@@ -367,6 +368,12 @@ class FirestoreProfileDataSource @Inject constructor(
                 it.startsWith("http://") || it.startsWith("https://")
             }
         )
+    }
+
+    private fun withMyContact(profile: UserProfile?): UserProfile? {
+        val user = auth.currentUser ?: return profile
+        if (profile == null || profile.uid != user.uid) return profile
+        return profile.copy(email = user.email, phoneNumber = user.phoneNumber)
     }
 
     private companion object {

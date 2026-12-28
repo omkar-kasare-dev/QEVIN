@@ -10,16 +10,25 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.example.qevin.domain.repository.AccountDeletionRepository
+import com.example.qevin.data.remote.FirestorePhoneLookupDataSource
 @Singleton
 class ProfileRepositoryImpl @Inject constructor(
     private val dataSource: FirestoreProfileDataSource,
-    private val accountDeletion: AccountDeletionRepository
+    private val accountDeletion: AccountDeletionRepository,
+    private val phoneLookup: FirestorePhoneLookupDataSource,
 ) : ProfileRepository {
 
     override suspend fun createProfile(
         profile: UserProfile
     ): Result<Unit> = safeResult {
         dataSource.createProfile(profile)
+        try {
+            phoneLookup.publishMyContact(profile.uid)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // The next app start tries again.
+        }
     }
 
     override suspend fun ensureProfile(

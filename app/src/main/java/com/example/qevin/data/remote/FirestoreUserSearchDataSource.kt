@@ -15,11 +15,12 @@ import javax.inject.Singleton
 
 @Singleton
 class FirestoreUserSearchDataSource @Inject constructor(
-    firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore
 ) {
 
     private val usersCollection = firestore.collection("users")
     private val usernamesCollection = firestore.collection("usernames")
+    private val phoneIndex = firestore.collection("phoneIndex")
 
     suspend fun searchUsers(
         query: String,
@@ -82,14 +83,11 @@ class FirestoreUserSearchDataSource @Inject constructor(
             .documents
             .mapNotNull(::toProfile)
 
-    private suspend fun byPhone(number: String): List<ParticipantProfile> =
-        usersCollection
-            .whereEqualTo("phoneNumber", number)
-            .limit(PHONE_LIMIT)
-            .get()
-            .await()
-            .documents
-            .mapNotNull(::toProfile)
+    private suspend fun byPhone(number: String): List<ParticipantProfile> {
+        val uid = phoneIndex.document(number).get().await().getString("uid")
+            ?: return emptyList()
+        return profilesFor(listOf(uid))
+    }
 
     // whereIn accepts at most 30 values.
     private suspend fun profilesFor(uids: List<String>): List<ParticipantProfile> =

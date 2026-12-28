@@ -40,8 +40,9 @@ data class UserProfileDocument(
             uid = uid,
             displayName = displayName,
             username = username,
-            email = email,
-            phoneNumber = phoneNumber,
+            // Kept out of the public profile.
+            email = null,
+            phoneNumber = null,
             photoUrl = photoUrl,
             about = about,
             createdAt = createdAt?.time,
