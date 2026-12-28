@@ -125,27 +125,34 @@ class AccountDeletionRepositoryImpl @Inject constructor(
 
         var current = DeletionStep.STOPPING_SENDS
         try {
-            if (phase < PHASE_SERVER_DONE) {
-                current = DeletionStep.STOPPING_SENDS
+            if (phase < PHASE_ACCOUNT_DELETED) {
+                current = DeletionStep.REMOVING_ACCOUNT
                 _step.value = current
-                outboxScheduler.cancel()
-                outboxDao.deleteAllFor(uid)
-
-                current = DeletionStep.LEAVING_GROUPS
-                _step.value = current
-                accountData.groupIdsOf(uid).forEach { groupData.leaveGroup(it, uid) }
-
-                current = DeletionStep.REMOVING_ONLINE_DATA
-                _step.value = current
-                accountData.deleteUserData(uid)
-                presenceRepository.removeOwnPresence(uid) // best effort, never throws
-                setPhase(PHASE_SERVER_DONE)
+                check(prefs.edit().putBoolean(KEY_REMOVING, true).commit()) {
+                    "Could not save progress."
+                }
+                try {
+                    authDataSource.deleteCurrentUser()
+                    //****
+                   // android.os.Process.killProcess(android.os.Process.myPid())
+                } catch (exception: Exception) {
+                    // Offline or cancelled: the result is unknown, so keep the note.
+                    if (exception !is FirebaseNetworkException &&
+                        exception !is CancellationException
+                    ) {
+                        prefs.edit().remove(KEY_REMOVING).commit()
+                    }
+                    throw exception
+                }
+                setPhase(PHASE_ACCOUNT_DELETED)
             }
 
             if (phase < PHASE_ACCOUNT_DELETED) {
                 current = DeletionStep.REMOVING_ACCOUNT
                 _step.value = current
                 authDataSource.deleteCurrentUser()
+                //***
+               // android.os.Process.killProcess(android.os.Process.myPid())
                 setPhase(PHASE_ACCOUNT_DELETED)
             }
 
@@ -168,8 +175,15 @@ class AccountDeletionRepositoryImpl @Inject constructor(
     override suspend fun finishPhoneCleanupIfNeeded() {
         mutex.withLock {
             val uid = prefs.getString(KEY_UID, null) ?: return
-            if (prefs.getInt(KEY_PHASE, PHASE_STARTED) < PHASE_ACCOUNT_DELETED) return
             try {
+                if (prefs.getInt(KEY_PHASE, PHASE_STARTED) < PHASE_ACCOUNT_DELETED) {
+                    if (!prefs.getBoolean(KEY_REMOVING, false)) return
+                    if (authDataSource.accountStillExists(uid)) {
+                        prefs.edit().remove(KEY_REMOVING).commit()
+                        return
+                    }
+                    setPhase(PHASE_ACCOUNT_DELETED)
+                }
                 wipePhone(uid)
                 keyRepository.clear()
                 clearMarker()
@@ -238,5 +252,7 @@ class AccountDeletionRepositoryImpl @Inject constructor(
         const val PHASE_STARTED = 0
         const val PHASE_SERVER_DONE = 1
         const val PHASE_ACCOUNT_DELETED = 2
+
+        const val KEY_REMOVING = "removing_account"
     }
 }

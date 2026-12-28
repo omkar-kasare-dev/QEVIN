@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 @Singleton
 class FirebaseAuthDataSource @Inject constructor(
     private val firebaseAuth: FirebaseAuth
@@ -68,14 +69,16 @@ class FirebaseAuthDataSource @Inject constructor(
         val profile = userProfileChangeRequest {
             this.displayName = displayName.trim()
         }
-        /*
-        val profile = com.google.firebase.auth.userProfileChangeRequest {
-            this.displayName = displayName.trim()
+
+
+        // The account already exists, so a failed name update must not fail sign-up.
+        try {
+            user.updateProfile(profile).await()
+        } catch (exception: kotlinx.coroutines.CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            android.util.Log.w("QEVIN_AUTH", "Name update failed: ${exception.javaClass.simpleName}")
         }
-
-         */
-
-        user.updateProfile(profile).await()
 
         return user
     }
@@ -196,7 +199,26 @@ class FirebaseAuthDataSource @Inject constructor(
     suspend fun deleteCurrentUser() {
         val user = firebaseAuth.currentUser
             ?: throw IllegalStateException("Not signed in.")
-        user.delete().await()
+        try {
+            user.delete().await()
+        } catch (exception: FirebaseAuthInvalidUserException) {
+            // Already gone from an earlier attempt.
+            if (exception.errorCode != "ERROR_USER_NOT_FOUND") throw exception
+            firebaseAuth.signOut()
+        }
+    }
+
+    /** Asks the server. Throws when it can't tell, for example offline. */
+    suspend fun accountStillExists(uid: String): Boolean {
+        val user = firebaseAuth.currentUser?.takeIf { it.uid == uid } ?: return false
+        return try {
+            user.reload().await()
+            true
+        } catch (exception: FirebaseAuthInvalidUserException) {
+            if (exception.errorCode != "ERROR_USER_NOT_FOUND") throw exception
+            firebaseAuth.signOut()
+            false
+        }
     }
 
 
