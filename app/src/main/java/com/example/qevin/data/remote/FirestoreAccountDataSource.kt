@@ -29,6 +29,15 @@ class FirestoreAccountDataSource @Inject constructor(
         require(uid.isNotBlank()) { "User ID cannot be empty." }
         val user = firestore.collection("users").document(uid)
         deleteCalls(uid)
+        val account = user.collection("private").document("account")
+        val phone = account.get(Source.SERVER).await().getString("phoneNumber")
+        if (phone != null) {
+            val entry = firestore.collection("phoneIndex").document(phone)
+            if (entry.get(Source.SERVER).await().getString("uid") == uid) {
+                deleteAll(listOf(entry))
+            }
+        }
+        deleteAll(listOf(account))
         deleteAll(user.collection("blocks").get(Source.SERVER).await().documents.map { it.reference })
         deleteAll(user.collection("callHistory").get(Source.SERVER).await().documents.map { it.reference })
         deleteAll(listOf(user.collection("keys").document("backup")))

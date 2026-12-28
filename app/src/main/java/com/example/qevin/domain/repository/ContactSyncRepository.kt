@@ -17,4 +17,6 @@ interface ContactSyncRepository {
         phoneNumbers: Collection<String>,
         currentUid: String
     ): Result<Map<String, ParticipantProfile>>
+
+    suspend fun publishMyContact(uid: String): Result<Unit>
 }

@@ -32,4 +32,8 @@ class ContactSyncRepositoryImpl @Inject constructor(
         } catch (exception: Exception) {
             Result.failure(exception)
         }
+
+
+    override suspend fun publishMyContact(uid: String): Result<Unit> =
+        safeResult { phoneLookup.publishMyContact(uid) }
 }

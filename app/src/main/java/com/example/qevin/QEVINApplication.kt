@@ -26,6 +26,7 @@ import com.example.qevin.domain.repository.RecentSearchRepository
 import com.example.qevin.domain.repository.SafetyNumberRepository
 import kotlinx.coroutines.CancellationException
 import com.example.qevin.domain.repository.AccountDeletionRepository
+import com.example.qevin.domain.repository.ContactSyncRepository
 import kotlinx.coroutines.flow.Flow
 @HiltAndroidApp
 class QEVINApplication : Application() {
@@ -40,6 +41,8 @@ class QEVINApplication : Application() {
     @Inject lateinit var safetyNumberRepository: SafetyNumberRepository
 
     @Inject lateinit var accountDeletion: AccountDeletionRepository
+
+    @Inject lateinit var contactSync: ContactSyncRepository
 
     // Lives as long as the process. Main.immediate because lifecycle observers
     // must be registered on the main thread.
@@ -119,6 +122,22 @@ class QEVINApplication : Application() {
                 .catch { Log.w("QEVIN_E2EE", "Key bootstrap failed", it) }
                 .collectLatest { uid ->
                     if (uid != null) encryptionKeyRepository.ensureKeys(uid)
+                }
+        }
+
+
+        //------
+        appScope.launch {
+            combine(activeUid, networkMonitor.isOnline) { uid, online ->
+                if (online) uid else null
+            }
+                .distinctUntilChanged()
+                .collectLatest { uid ->
+                    if (uid != null) {
+                        contactSync.publishMyContact(uid).onFailure {
+                            Log.w("QEVIN_PRIVACY", "Contact publish failed: ${it.javaClass.simpleName}")
+                        }
+                    }
                 }
         }
 
