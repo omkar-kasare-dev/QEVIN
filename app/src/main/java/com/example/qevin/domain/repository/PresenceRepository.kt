@@ -24,4 +24,7 @@ interface PresenceRepository {
 
     /** Removes this user's online status from the server. Best effort, never throws. */
     suspend fun removeOwnPresence(uid: String)
+
+    /** Who may read your online status. */
+    suspend fun setPresenceViewers(uid: String, viewers: Set<String>)
 }

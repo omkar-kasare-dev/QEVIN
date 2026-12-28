@@ -206,6 +206,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
@@ -214,6 +215,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -342,7 +344,7 @@ class RealtimePresenceRepository @Inject constructor(
                 if (!share) {
                     flowOf(emptyMap())
                 } else {
-                    combine(uids.map(::observeSingle)) { pairs -> pairs.toMap() }
+                    combine(uids.map(::observeWithRetry)) { pairs -> pairs.toMap() }
                         // Never make callers wait for the network.
                         .onStart { emit(emptyMap()) }
                 }
@@ -363,7 +365,7 @@ class RealtimePresenceRepository @Inject constructor(
 
             override fun onCancelled(error: DatabaseError) {
                 Log.w(TAG, "Presence read cancelled: ${error.code}")
-                trySend(uid to false)
+                close(error.toException())
             }
         }
         ref.addValueEventListener(listener)
@@ -392,6 +394,8 @@ class RealtimePresenceRepository @Inject constructor(
                 val ref = presenceRef(uid)
                 ref.onDisconnect().cancel().awaitCompletion()
                 ref.removeValue().awaitCompletion()
+                database.getReference("presenceViewers").child(uid)
+                    .removeValue().awaitCompletion()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -400,6 +404,26 @@ class RealtimePresenceRepository @Inject constructor(
         } ?: Log.w(TAG, "Presence removal timed out")
         database.goOffline() // frees the Spark connection slot
     }
+
+    override suspend fun setPresenceViewers(uid: String, viewers: Set<String>) {
+        try {
+            database.getReference("presenceViewers").child(uid)
+                .setValue(viewers.associateWith { true })
+                .awaitCompletion()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Viewer update failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    // Access may be granted later, so a refused read is tried again.
+    private fun observeWithRetry(uid: String): Flow<Pair<String, Boolean>> =
+        observeSingle(uid).retryWhen { _, attempt ->
+            emit(uid to false)
+            delay(((attempt + 1) * 5_000L).coerceAtMost(60_000L))
+            true
+        }
 
     private companion object {
         const val TAG = "QEVIN_PRESENCE"

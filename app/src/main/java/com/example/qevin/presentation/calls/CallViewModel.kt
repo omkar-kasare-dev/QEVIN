@@ -204,7 +204,12 @@ class CallViewModel @Inject constructor(
             } catch (e: Exception) {
                 log("Start", e)
                 release()
-                _events.tryEmit("Couldn't start the call.")
+                val refused = (e as? FirebaseFirestoreException)?.code ==
+                        FirebaseFirestoreException.Code.PERMISSION_DENIED
+                _events.tryEmit(
+                    if (refused) "You can't call right now. Send a message first, or wait 30 seconds."
+                    else "Couldn't start the call."
+                )
             } finally {
                 busy = false
             }

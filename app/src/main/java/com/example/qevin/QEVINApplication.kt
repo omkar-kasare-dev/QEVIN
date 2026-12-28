@@ -28,6 +28,9 @@ import kotlinx.coroutines.CancellationException
 import com.example.qevin.domain.repository.AccountDeletionRepository
 import com.example.qevin.domain.repository.ContactSyncRepository
 import kotlinx.coroutines.flow.Flow
+import com.example.qevin.domain.model.ConversationType
+import com.example.qevin.domain.repository.BlockRepository
+import com.example.qevin.domain.repository.ConversationRepository
 @HiltAndroidApp
 class QEVINApplication : Application() {
 
@@ -44,6 +47,9 @@ class QEVINApplication : Application() {
 
     @Inject lateinit var contactSync: ContactSyncRepository
 
+    @Inject lateinit var conversationRepository: ConversationRepository
+    @Inject lateinit var blockRepository: BlockRepository
+
     // Lives as long as the process. Main.immediate because lifecycle observers
     // must be registered on the main thread.
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,6 +57,7 @@ class QEVINApplication : Application() {
     override fun onCreate() {
         super.onCreate() // Hilt injects the fields above here.
         startPresenceTracking()
+        startPresenceAccess()
         startEncryptionKeyBootstrap()
         appScope.launch { accountDeletion.finishPhoneCleanupIfNeeded() }
         startSignOutWipe()
@@ -190,6 +197,42 @@ class QEVINApplication : Application() {
                             Log.w("QEVIN_PRIVACY", "Local wipe failed: ${exception.javaClass.simpleName}")
                         }
                     }
+                }
+        }
+    }
+
+    //----
+    private fun startPresenceAccess() {
+        val isForeground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+            .map { it.isAtLeast(Lifecycle.State.STARTED) }
+            .distinctUntilChanged()
+
+        appScope.launch {
+            combine(activeUid, isForeground) { uid, foreground ->
+                if (foreground) uid else null
+            }
+                .distinctUntilChanged()
+                .collectLatest { uid ->
+                    if (uid == null) return@collectLatest
+                    combine(
+                        conversationRepository.observeConversations(uid),
+                        blockRepository.observeBlocked(uid)
+                    ) { snapshot, blocked ->
+                        if (snapshot.conversations.isEmpty()) {
+                            null
+                        } else {
+                            snapshot.conversations
+                                .filter { it.type == ConversationType.DIRECT }
+                                .flatMap { it.otherParticipantIds(uid) }
+                                .toSet() - blocked
+                        }
+                    }
+                        .distinctUntilChanged()
+                        // On an error, leave the last list rather than guess.
+                        .catch { Log.w("QEVIN_PRESENCE", "Access sync failed: ${it.javaClass.simpleName}") }
+                        .collect { viewers ->
+                            if (viewers != null) presenceRepository.setPresenceViewers(uid, viewers)
+                        }
                 }
         }
     }

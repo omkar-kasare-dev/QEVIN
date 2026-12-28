@@ -33,6 +33,12 @@ class CallSignalingRepositoryImpl @Inject constructor(
     override suspend fun start(callerId: String, calleeId: String, offer: String,video: Boolean): String {
         val ref = calls.document()
         firestore.runTransaction { transaction ->
+
+            transaction.set(
+                firestore.collection("callLimits").document(callerId),
+                mapOf("lastAt" to FieldValue.serverTimestamp())
+            )
+
             transaction.set(
                 ref,
                 mapOf(
