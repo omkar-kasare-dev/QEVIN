@@ -19,6 +19,10 @@ import com.example.qevin.domain.model.CallType
 import com.example.qevin.domain.model.ConversationIds
 import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore
 ) : CallSignalingRepository {
@@ -203,6 +207,22 @@ class CallSignalingRepositoryImpl @Inject constructor(
                 )
             }
         awaitClose { listener.remove() }
+    }
+
+    //-----------
+    // Outlives the call ViewModel.
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun finishInBackground(callId: String) {
+        cleanupScope.launch {
+            try {
+                setStatus(callId, "ended")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("QEVIN_CALL", "Finish failed: ${e.javaClass.simpleName}")
+            }
+        }
     }
 
     private fun parse(document: DocumentSnapshot): CallSession? {

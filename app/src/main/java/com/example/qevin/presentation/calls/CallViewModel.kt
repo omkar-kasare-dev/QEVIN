@@ -108,7 +108,7 @@ class CallViewModel @Inject constructor(
             }.map { call -> call?.takeIf { it.status == "ringing" || it.status == "accepted" } }
         }
 
-        return combine(active, calls.observeIncoming(uid)) { current, incoming ->
+        return combine(active, incomingCalls(uid)) { current, incoming ->
             current?.takeIf { it.callerId == uid || it.calleeId == uid } ?: incoming
         }
             .flatMapLatest { call ->
@@ -123,11 +123,29 @@ class CallViewModel @Inject constructor(
                         .map { CallUi(call, incoming, it.ifBlank { "QEVIN user" }) }
                 }
             }
-            .catch {
-                log("Listener", it)
-                emit(null)
+            .retryWhen { cause, attempt ->
+                log("Listener", cause)
+                // The last call state stays on screen while waiting.
+                delay(((attempt + 1) * 2_000L).coerceAtMost(30_000L))
+                true
             }
     }
+
+    // A ringing call expires even if the caller's phone never says so.
+    private fun incomingCalls(uid: String): Flow<CallSession?> =
+        calls.observeIncoming(uid).transformLatest { call ->
+            emit(call)
+            if (call != null) {
+                val left = (call.createdAt + 60_000L - System.currentTimeMillis())
+                    .coerceIn(5_000L, 60_000L)
+                delay(left)
+                // Not if it was answered on this phone.
+                if (activeId.value != call.id) {
+                    emit(null)
+                    update(call.id, "ended")
+                }
+            }
+        }
 
     fun startCall(conversationId: String, video: Boolean = false) {
 
@@ -308,6 +326,7 @@ class CallViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        activeId.value?.let(calls::finishInBackground)
         release()
         alerts.show(CallPhase.NONE, "")
     }
