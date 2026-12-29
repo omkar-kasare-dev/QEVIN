@@ -31,6 +31,9 @@ class CallViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeId = MutableStateFlow<String?>(null)
+
+    /** Calls closed on this phone, even if the server doesn't know yet. */
+    private val dismissed = MutableStateFlow(emptySet<String>())
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val events = _events.asSharedFlow()
 
@@ -58,6 +61,8 @@ class CallViewModel @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest { uid ->
             if (uid == null) {
+                activeId.value = null
+                _dialRequest.value = null
                 release()
                 flowOf(null)
             } else {
@@ -108,8 +113,9 @@ class CallViewModel @Inject constructor(
             }.map { call -> call?.takeIf { it.status == "ringing" || it.status == "accepted" } }
         }
 
-        return combine(active, incomingCalls(uid)) { current, incoming ->
-            current?.takeIf { it.callerId == uid || it.calleeId == uid } ?: incoming
+        return combine(active, incomingCalls(uid), dismissed) { current, incoming, hidden ->
+            current?.takeIf { (it.callerId == uid || it.calleeId == uid) && it.id !in hidden }
+                ?: incoming?.takeIf { it.id !in hidden }
         }
             .flatMapLatest { call ->
                 if (call == null) {
@@ -296,10 +302,16 @@ class CallViewModel @Inject constructor(
         engine.setSpeaker(_speaker.value)
     }
 
-    fun decline(callId: String) = update(callId, "declined")
+    fun decline(callId: String) {
+        dismissed.value = dismissed.value + callId
+        update(callId, "declined")
+    }
 
     fun hangUp(callId: String) {
+        dismissed.value = dismissed.value + callId
+        if (activeId.value == callId) activeId.value = null
         release()
+        _events.tryEmit("Call ended.")
         update(callId, "ended")
     }
 
@@ -318,13 +330,26 @@ class CallViewModel @Inject constructor(
 
     private fun update(callId: String, status: String) {
         viewModelScope.launch {
-            try {
-                calls.setStatus(callId, status)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("Update", e)
-                _events.tryEmit("Couldn't update the call.")
+            val waits = listOf(2_000L, 5_000L, 10_000L, 20_000L, 30_000L)
+            for (attempt in 0..waits.size) {
+                try {
+                    calls.setStatus(callId, status)
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("Update", e)
+                    val refused = (e as? FirebaseFirestoreException)?.code ==
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (refused) {
+                        _events.tryEmit("Couldn't update the call.")
+                        return@launch
+                    }
+                    if (attempt == 0) {
+                        _events.tryEmit("No connection. The other person may not see this yet.")
+                    }
+                    if (attempt < waits.size) delay(waits[attempt])
+                }
             }
         }
     }

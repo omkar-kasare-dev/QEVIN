@@ -113,11 +113,12 @@ class CallSignalingRepositoryImpl @Inject constructor(
         val ref = calls.document(callId)
         val finishing = status == "ended" || status == "declined"
 
-        firestore.runTransaction { transaction ->
+        val cleanUp = firestore.runTransaction { transaction ->
             val call = transaction.get(ref)
             val current = call.getString("status")
-            // Already finished by the other phone: nothing to do.
-            if (current != "ringing" && current != "accepted") return@runTransaction Unit
+            if (status == "declined" && current == "accepted") return@runTransaction false
+            // Already finished by the other phone: nothing to change.
+            if (current != "ringing" && current != "accepted") return@runTransaction true
 
             val changes = mutableMapOf<String, Any>(
                 "status" to status,
@@ -129,10 +130,10 @@ class CallSignalingRepositoryImpl @Inject constructor(
             }
             transaction.update(ref, changes)
             if (finishing) writeHistory(transaction, call, status)
-            Unit
+            true
         }.await()
 
-        if (finishing) deleteCandidates(callId)
+        if (finishing && cleanUp) deleteCandidates(callId)
     }
 
     private fun writeHistory(transaction: Transaction, call: DocumentSnapshot, status: String) {
