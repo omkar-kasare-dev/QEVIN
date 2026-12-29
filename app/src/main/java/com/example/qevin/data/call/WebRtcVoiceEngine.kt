@@ -40,6 +40,9 @@ class WebRtcVoiceEngine @Inject constructor(
     private var track: AudioTrack? = null
     private var candidates = Channel<IceData>(Channel.UNLIMITED)
 
+    /** Changes whenever a call starts or closes. */
+    private var generation = 0
+
     private var camera: CameraVideoCapturer? = null
     private var helper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
@@ -54,13 +57,26 @@ class WebRtcVoiceEngine @Inject constructor(
     private var localView: SurfaceViewRenderer? = null
     private var remoteView: SurfaceViewRenderer? = null
 
+
+
+    private fun initializeOnce() {
+        synchronized(WebRtcVoiceEngine::class.java) {
+            if (initialized) return
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context)
+                    .createInitializationOptions()
+            )
+            // Set only after success, so a failed attempt is tried again.
+            initialized = true
+        }
+    }
+
     override fun start(video: Boolean) {
         close()
-        candidates = Channel(Channel.UNLIMITED)
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context)
-                .createInitializationOptions()
-        )
+        val callGeneration = synchronized(lock) { ++generation }
+        val callCandidates = Channel<IceData>(Channel.UNLIMITED)
+        candidates = callCandidates
+        initializeOnce()
         val newFactory = PeerConnectionFactory.builder()
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
@@ -75,7 +91,9 @@ class WebRtcVoiceEngine @Inject constructor(
         )
         config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
 
-        connection = checkNotNull(newFactory.createPeerConnection(config, observer))
+        connection = checkNotNull(
+            newFactory.createPeerConnection(config, createObserver(callGeneration, callCandidates))
+        )
         source = newFactory.createAudioSource(MediaConstraints())
         track = newFactory.createAudioTrack("audio", source)
         connection?.addTrack(track, listOf("call"))
@@ -233,6 +251,7 @@ class WebRtcVoiceEngine @Inject constructor(
         // Detach views first. The lock is released before anything is disposed.
         val oldVideo: VideoTrack?
         synchronized(lock) {
+            generation++
             oldVideo = videoTrack
             localView?.let { oldVideo?.removeSink(it) }
             remoteView?.let {
@@ -265,9 +284,13 @@ class WebRtcVoiceEngine @Inject constructor(
         _state.value = MediaState.IDLE
     }
 
-    private val observer = object : PeerConnection.Observer {
+    private fun createObserver(
+        callGeneration: Int,
+        callCandidates: Channel<IceData>
+    ): PeerConnection.Observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
-            candidates.trySend(
+            // This channel is closed with its call, so late candidates are dropped.
+            callCandidates.trySend(
                 IceData(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
             )
         }
@@ -275,18 +298,22 @@ class WebRtcVoiceEngine @Inject constructor(
         override fun onTrack(transceiver: RtpTransceiver) {
             val incoming = transceiver.receiver.track() as? VideoTrack ?: return
             synchronized(lock) {
+                if (callGeneration != generation) return
                 remoteTrack = incoming
                 remoteView?.let { incoming.addSink(it) }
             }
         }
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
-            when (newState) {
-                PeerConnection.PeerConnectionState.CONNECTED ->
-                    _state.value = MediaState.CONNECTED
-                PeerConnection.PeerConnectionState.FAILED ->
-                    _state.value = MediaState.FAILED
-                else -> Unit
+            synchronized(lock) {
+                if (callGeneration != generation) return
+                when (newState) {
+                    PeerConnection.PeerConnectionState.CONNECTED ->
+                        _state.value = MediaState.CONNECTED
+                    PeerConnection.PeerConnectionState.FAILED ->
+                        _state.value = MediaState.FAILED
+                    else -> Unit
+                }
             }
         }
 
@@ -323,4 +350,9 @@ class WebRtcVoiceEngine @Inject constructor(
                 override fun onCreateFailure(error: String?) = Unit
             })
         }
+
+
+    private companion object {
+        var initialized = false
+    }
 }
