@@ -231,7 +231,11 @@ class CallViewModel @Inject constructor(
                 receiveJob = viewModelScope.launch { receiveCandidates(call.id, call.calleeId) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: CallNotRingingException) {
+                activeId.value = null
+                release()
+                _events.tryEmit("This call is no longer available.")
+            }catch (e: Exception) {
                 log("Answer", e)
                 _events.tryEmit("Couldn't answer the call.")
                 hangUp(call.id)

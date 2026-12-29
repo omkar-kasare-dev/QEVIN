@@ -15,6 +15,9 @@ data class CallSession(
 
 data class IceData(val candidate: String, val sdpMid: String, val sdpMLineIndex: Int)
 
+/** The call was answered or finished before this phone could accept it. */
+class CallNotRingingException : Exception()
+
 interface CallSignalingRepository {
     suspend fun start(callerId: String, calleeId: String, offer: String, video: Boolean): String
     suspend fun accept(callId: String, answer: String)

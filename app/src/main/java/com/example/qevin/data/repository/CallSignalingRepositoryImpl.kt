@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.example.qevin.domain.repository.CallNotRingingException
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore
 ) : CallSignalingRepository {
@@ -57,17 +58,23 @@ class CallSignalingRepositoryImpl @Inject constructor(
     }
 
     override suspend fun accept(callId: String, answer: String) {
-        firestore.runTransaction { transaction ->
+        val ref = calls.document(callId)
+        val accepted = firestore.runTransaction { transaction ->
+            if (transaction.get(ref).getString("status") != "ringing") {
+                return@runTransaction false
+            }
             transaction.update(
-                calls.document(callId),
+                ref,
                 mapOf(
                     "status" to "accepted",
                     "answer" to answer,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            Unit
+            true
         }.await()
+
+        if (!accepted) throw CallNotRingingException()
     }
 
     override suspend fun addCandidate(callId: String, senderId: String, ice: IceData) {
