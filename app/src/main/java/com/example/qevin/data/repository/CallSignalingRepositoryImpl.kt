@@ -24,8 +24,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.example.qevin.domain.repository.CallNotRingingException
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onStart
 class CallSignalingRepositoryImpl @Inject constructor(
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val database: FirebaseDatabase
 ) : CallSignalingRepository {
 
     private val calls = firestore.collection("calls")
@@ -203,7 +211,27 @@ class CallSignalingRepositoryImpl @Inject constructor(
         awaitClose { listener.remove() }
     }
 
-    override fun observeIncoming(uid: String): Flow<CallSession?> = callbackFlow {
+    @Volatile
+    private var clockOffset = 0L
+
+    override fun serverNow(): Long = System.currentTimeMillis() + clockOffset
+
+    private fun observeClockOffset(): Flow<Long> = callbackFlow {
+        val ref = database.getReference(".info/serverTimeOffset")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val offset = snapshot.getValue(Long::class.java) ?: return
+                clockOffset = offset
+                trySend(offset)
+            }
+
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    private fun observeRinging(uid: String): Flow<List<CallSession>> = callbackFlow {
         val listener = calls
             .whereEqualTo("calleeId", uid)
             .whereEqualTo("status", "ringing")
@@ -212,17 +240,20 @@ class CallSignalingRepositoryImpl @Inject constructor(
                     close(error)
                     return@addSnapshotListener
                 }
-                val oldest = System.currentTimeMillis() - 90_000L
-                trySend(
-                    snapshot?.documents.orEmpty()
-                        .mapNotNull(::parse)
-                        .filter { it.createdAt > oldest }
-                        .maxByOrNull { it.createdAt }
-                )
+                trySend(snapshot?.documents.orEmpty().mapNotNull(::parse))
             }
         awaitClose { listener.remove() }
     }
 
+    // Checked again when the clock offset arrives.
+    override fun observeIncoming(uid: String): Flow<CallSession?> =
+        combine(
+            observeRinging(uid),
+            observeClockOffset().onStart { emit(clockOffset) }
+        ) { found, _ ->
+            val oldest = serverNow() - 90_000L
+            found.filter { it.createdAt > oldest }.maxByOrNull { it.createdAt }
+        }.distinctUntilChanged()
     //-----------
     // Outlives the call ViewModel.
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

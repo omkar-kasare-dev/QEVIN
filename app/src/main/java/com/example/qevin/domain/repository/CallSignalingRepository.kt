@@ -26,6 +26,8 @@ interface CallSignalingRepository {
     fun observeIncoming(uid: String): Flow<CallSession?>
     suspend fun addCandidate(callId: String, senderId: String, ice: IceData)
     fun observeCandidates(callId: String, myUid: String): Flow<IceData>
+    /** The current server time in milliseconds, as best this phone knows it. */
+    fun serverNow(): Long
 
     /** Ends a call even if the screen that started it is gone. Best effort. */
     fun finishInBackground(callId: String)

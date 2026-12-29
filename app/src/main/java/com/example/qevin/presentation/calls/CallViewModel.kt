@@ -142,7 +142,7 @@ class CallViewModel @Inject constructor(
         calls.observeIncoming(uid).transformLatest { call ->
             emit(call)
             if (call != null) {
-                val left = (call.createdAt + 60_000L - System.currentTimeMillis())
+                val left = (call.createdAt + 60_000L - calls.serverNow())
                     .coerceIn(5_000L, 60_000L)
                 delay(left)
                 // Not if it was answered on this phone.
@@ -203,7 +203,8 @@ class CallViewModel @Inject constructor(
 
                 timeoutJob = viewModelScope.launch {
                     delay(45_000L)
-                    if (calls.observe(id).first()?.status == "ringing") hangUp(id)
+                    // No server read, so this can't fail when the network does.
+                    if (activeId.value == id && !answerApplied) hangUp(id)
                 }
             } catch (e: CancellationException) {
                 throw e
