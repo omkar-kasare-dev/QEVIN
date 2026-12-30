@@ -15,6 +15,8 @@ data class CallSession(
 
 data class IceData(val candidate: String, val sdpMid: String, val sdpMLineIndex: Int)
 
+data class CallRestart(val attempt: Int, val offer: String, val answer: String?)
+
 /** The call was answered or finished before this phone could accept it. */
 class CallNotRingingException : Exception()
 
@@ -31,4 +33,9 @@ interface CallSignalingRepository {
 
     /** Ends a call even if the screen that started it is gone. Best effort. */
     fun finishInBackground(callId: String)
+
+    suspend fun offerRestart(callId: String, offer: String)
+    suspend fun answerRestart(callId: String, attempt: Int, answer: String)
+    fun observeRestart(callId: String): Flow<CallRestart?>
+
 }

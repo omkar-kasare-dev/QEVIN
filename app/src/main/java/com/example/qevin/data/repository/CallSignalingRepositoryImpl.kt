@@ -31,6 +31,7 @@ import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onStart
+import com.example.qevin.domain.repository.CallRestart
 class CallSignalingRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val database: FirebaseDatabase
@@ -195,6 +196,7 @@ class CallSignalingRepositoryImpl @Inject constructor(
                 val batch = firestore.batch()
                 chunk.forEach { batch.delete(it.reference) }
                 batch.commit().await()
+                restartRef(callId).delete().await()
             }
         } catch (e: CancellationException) {
             throw e
@@ -269,6 +271,49 @@ class CallSignalingRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    //------------
+    private fun restartRef(callId: String) =
+        calls.document(callId).collection("restart").document("current")
+
+    override suspend fun offerRestart(callId: String, offer: String) {
+        val ref = restartRef(callId)
+        firestore.runTransaction { transaction ->
+            val attempt = (transaction.get(ref).getLong("attempt") ?: 0L) + 1
+            // Replaces the whole document, which removes the old answer.
+            transaction.set(ref, mapOf("attempt" to attempt, "offer" to offer))
+            Unit
+        }.await()
+    }
+
+    override suspend fun answerRestart(callId: String, attempt: Int, answer: String) {
+        val ref = restartRef(callId)
+        firestore.runTransaction { transaction ->
+            val current = transaction.get(ref)
+            // A newer offer may have replaced the one being answered.
+            if (current.getLong("attempt") == attempt.toLong() && !current.contains("answer")) {
+                transaction.update(ref, "answer", answer)
+            }
+            Unit
+        }.await()
+    }
+
+    override fun observeRestart(callId: String): Flow<CallRestart?> = callbackFlow {
+        val listener = restartRef(callId).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            val attempt = snapshot?.getLong("attempt")
+            val offer = snapshot?.getString("offer")
+            trySend(
+                if (attempt == null || offer == null) null
+                else CallRestart(attempt.toInt(), offer, snapshot.getString("answer"))
+            )
+        }
+        awaitClose { listener.remove() }
+    }
+    //******************
 
     private fun parse(document: DocumentSnapshot): CallSession? {
         val callerId = document.getString("callerId") ?: return null
