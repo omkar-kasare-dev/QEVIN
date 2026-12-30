@@ -24,6 +24,9 @@ import kotlin.coroutines.resumeWithException
 import android.media.AudioDeviceCallback
 import android.os.Handler
 import android.os.Looper
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+
 @Singleton
 class WebRtcVoiceEngine @Inject constructor(
     @ApplicationContext private val context: Context
@@ -58,6 +61,45 @@ class WebRtcVoiceEngine @Inject constructor(
         }
 
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyRoute()
+    }
+
+    private var muted = false
+    @Volatile
+    private var interrupted = false
+    private var remoteAudio: AudioTrack? = null
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            // Only temporary interruptions. Playing music must not silence a call.
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> setInterrupted(true)
+            AudioManager.AUDIOFOCUS_GAIN -> setInterrupted(false)
+        }
+    }
+
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
+        .build()
+
+    private fun setInterrupted(value: Boolean) {
+        if (factory == null || interrupted == value) return
+        interrupted = value
+        applyMic()
+        val remote = synchronized(lock) { remoteAudio }
+        remote?.setEnabled(!value)
+        if (!value) {
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            applyRoute()
+        }
+    }
+
+    private fun applyMic() {
+        track?.setEnabled(!muted && !interrupted)
     }
 
     // Kept for the life of the app, so views and calls can be released in any order.
@@ -140,6 +182,11 @@ class WebRtcVoiceEngine @Inject constructor(
         videoCall = video
         speakerChoice = null
         audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        //---
+        muted = false
+        interrupted = false
+        audio.requestAudioFocus(focusRequest)
+
         applyRoute()
         _state.value = MediaState.CONNECTING
     }
@@ -302,7 +349,8 @@ class WebRtcVoiceEngine @Inject constructor(
 
 
     override fun setMuted(muted: Boolean) {
-        track?.setEnabled(!muted)
+        this.muted = muted
+        applyMic()
     }
 
     override fun setSpeaker(on: Boolean) {
@@ -345,6 +393,7 @@ class WebRtcVoiceEngine @Inject constructor(
             }
             videoTrack = null
             remoteTrack = null
+            remoteAudio = null
         }
         if (capturing) runCatching { camera?.stopCapture() }
         capturing = false
@@ -365,6 +414,8 @@ class WebRtcVoiceEngine @Inject constructor(
         source = null
         factory = null
         audio.unregisterAudioDeviceCallback(deviceCallback)
+        audio.abandonAudioFocusRequest(focusRequest)
+        interrupted = false
         audio.clearCommunicationDevice()
         _speakerOn.value = false
         audio.mode = AudioManager.MODE_NORMAL
@@ -383,12 +434,17 @@ class WebRtcVoiceEngine @Inject constructor(
         }
 
         override fun onTrack(transceiver: RtpTransceiver) {
-            val incoming = transceiver.receiver.track() as? VideoTrack ?: return
+            val incoming = transceiver.receiver.track() ?: return
             synchronized(lock) {
                 if (callGeneration != generation) return
-                remoteTrack = incoming
-                remoteView?.let { incoming.addSink(it) }
+                if (incoming is VideoTrack) {
+                    remoteTrack = incoming
+                    remoteView?.let { incoming.addSink(it) }
+                } else if (incoming is AudioTrack) {
+                    remoteAudio = incoming
+                }
             }
+            if (incoming is AudioTrack) incoming.setEnabled(!interrupted)
         }
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
