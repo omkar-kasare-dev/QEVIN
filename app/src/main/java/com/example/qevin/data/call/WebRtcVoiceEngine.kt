@@ -43,6 +43,9 @@ class WebRtcVoiceEngine @Inject constructor(
     /** Changes whenever a call starts or closes. */
     private var generation = 0
 
+    private val pendingCandidates = mutableListOf<IceCandidate>()
+    private var remoteDescriptionSet = false
+
     private var camera: CameraVideoCapturer? = null
     private var helper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
@@ -73,7 +76,11 @@ class WebRtcVoiceEngine @Inject constructor(
 
     override fun start(video: Boolean) {
         close()
-        val callGeneration = synchronized(lock) { ++generation }
+        val callGeneration = synchronized(lock) {
+            pendingCandidates.clear()
+            remoteDescriptionSet = false
+            ++generation
+        }
         val callCandidates = Channel<IceData>(Channel.UNLIMITED)
         candidates = callCandidates
         initializeOnce()
@@ -137,7 +144,7 @@ class WebRtcVoiceEngine @Inject constructor(
         val run = cameraEnabled && visible
         videoTrack?.setEnabled(run)
         if (run && !capturing) {
-            capturer.startCapture(1280, 720, 30)
+            capturer.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
             capturing = true
         } else if (!run && capturing) {
             runCatching { capturer.stopCapture() }
@@ -168,7 +175,14 @@ class WebRtcVoiceEngine @Inject constructor(
 
     override fun createView(context: Context, local: Boolean): View {
         val view = SurfaceViewRenderer(context)
-        view.init(egl.eglBaseContext, null)
+       // view.init(egl.eglBaseContext, null)
+        view.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
+            override fun onFirstFrameRendered() = Unit
+            override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
+                val side = if (local) "local" else "remote"
+                android.util.Log.w("QEVIN_TEST", "$side: ${width}x$height")
+            }
+        })
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
         synchronized(lock) {
             if (local) {
@@ -212,6 +226,7 @@ class WebRtcVoiceEngine @Inject constructor(
         set {
             pc.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offer))
         }
+        flushCandidates(pc)
         val description = create { pc.createAnswer(it, MediaConstraints()) }
         set { pc.setLocalDescription(it, description) }
         return description.description
@@ -222,13 +237,36 @@ class WebRtcVoiceEngine @Inject constructor(
         set {
             pc.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer))
         }
+        flushCandidates(pc)
+    }
+
+    override fun addRemoteCandidate(ice: IceData) {
+        val candidate = IceCandidate(ice.sdpMid, ice.sdpMLineIndex, ice.candidate)
+        val pc = synchronized(lock) {
+            val current = connection ?: return
+            if (!remoteDescriptionSet) {
+                pendingCandidates.add(candidate)
+                return
+            }
+            current
+        }
+        // Outside the lock, because WebRTC callbacks also take it.
+        pc.addIceCandidate(candidate)
+    }
+
+    private fun flushCandidates(pc: PeerConnection) {
+        val queued = synchronized(lock) {
+            if (connection !== pc) return
+            remoteDescriptionSet = true
+            pendingCandidates.toList().also { pendingCandidates.clear() }
+        }
+        android.util.Log.w("QEVIN_TEST", "Queued: ${queued.size}")
+        queued.forEach { pc.addIceCandidate(it) }
     }
 
     override fun localCandidates(): Flow<IceData> = candidates.receiveAsFlow()
 
-    override fun addRemoteCandidate(ice: IceData) {
-        connection?.addIceCandidate(IceCandidate(ice.sdpMid, ice.sdpMLineIndex, ice.candidate))
-    }
+
 
     override fun setMuted(muted: Boolean) {
         track?.setEnabled(!muted)
@@ -252,6 +290,8 @@ class WebRtcVoiceEngine @Inject constructor(
         val oldVideo: VideoTrack?
         synchronized(lock) {
             generation++
+            pendingCandidates.clear()
+            remoteDescriptionSet = false
             oldVideo = videoTrack
             localView?.let { oldVideo?.removeSink(it) }
             remoteView?.let {
@@ -353,6 +393,10 @@ class WebRtcVoiceEngine @Inject constructor(
 
 
     private companion object {
+        const val CAPTURE_WIDTH = 960
+        const val CAPTURE_HEIGHT = 540
+        const val CAPTURE_FPS = 30
+
         var initialized = false
     }
 }
