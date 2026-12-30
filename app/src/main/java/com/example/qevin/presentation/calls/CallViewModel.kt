@@ -45,8 +45,7 @@ class CallViewModel @Inject constructor(
 
     private val _muted = MutableStateFlow(false)
     val muted = _muted.asStateFlow()
-    private val _speaker = MutableStateFlow(false)
-    val speaker = _speaker.asStateFlow()
+    val speaker = engine.speakerOn
     val media = engine.state
 
     private var setupJob: Job? = null
@@ -169,13 +168,7 @@ class CallViewModel @Inject constructor(
 
     fun setVideoVisible(visible: Boolean) = engine.setVideoVisible(visible)
 
-    private fun startMedia(video: Boolean) {
-        engine.start(video)
-        if (video) {
-            _speaker.value = true
-            engine.setSpeaker(true)
-        }
-    }
+    private fun startMedia(video: Boolean) = engine.start(video)
 
     fun cancelDial() {
         _dialRequest.value = null
@@ -298,10 +291,7 @@ class CallViewModel @Inject constructor(
         engine.setMuted(_muted.value)
     }
 
-    fun toggleSpeaker() {
-        _speaker.value = !_speaker.value
-        engine.setSpeaker(_speaker.value)
-    }
+    fun toggleSpeaker() = engine.setSpeaker(!speaker.value)
 
     fun decline(callId: String) {
         dismissed.value = dismissed.value + callId
@@ -325,7 +315,6 @@ class CallViewModel @Inject constructor(
         answerApplied = false
         busy = false
         _muted.value = false
-        _speaker.value = false
         _cameraOn.value = true
     }
 

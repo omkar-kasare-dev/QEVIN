@@ -21,7 +21,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-
+import android.media.AudioDeviceCallback
+import android.os.Handler
+import android.os.Looper
 @Singleton
 class WebRtcVoiceEngine @Inject constructor(
     @ApplicationContext private val context: Context
@@ -30,6 +32,33 @@ class WebRtcVoiceEngine @Inject constructor(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val _state = MutableStateFlow(MediaState.IDLE)
     override val state: StateFlow<MediaState> = _state.asStateFlow()
+
+    private val _speakerOn = MutableStateFlow(false)
+    override val speakerOn: StateFlow<Boolean> = _speakerOn.asStateFlow()
+
+    private var videoCall = false
+    /** Null until the person taps the speaker button. */
+    private var speakerChoice: Boolean? = null
+
+    // In order of preference.
+    private val headsetTypes = listOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_HEARING_AID
+    )
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            // A newly connected headset takes over.
+            if (added.any { it.isSink && it.type in headsetTypes }) speakerChoice = null
+            applyRoute()
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = applyRoute()
+    }
 
     // Kept for the life of the app, so views and calls can be released in any order.
     private val egl by lazy { EglBase.create() }
@@ -108,6 +137,10 @@ class WebRtcVoiceEngine @Inject constructor(
         if (video) startVideo(newFactory)
 
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        videoCall = video
+        speakerChoice = null
+        audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        applyRoute()
         _state.value = MediaState.CONNECTING
     }
 
@@ -273,13 +306,25 @@ class WebRtcVoiceEngine @Inject constructor(
     }
 
     override fun setSpeaker(on: Boolean) {
-        if (on) {
-            audio.availableCommunicationDevices
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                ?.let { audio.setCommunicationDevice(it) }
-        } else {
-            audio.clearCommunicationDevice()
+        speakerChoice = on
+        applyRoute()
+    }
+
+    private fun applyRoute() {
+        if (factory == null) return
+        val devices = audio.availableCommunicationDevices
+        val headset = headsetTypes.firstNotNullOfOrNull { type ->
+            devices.firstOrNull { it.type == type }
         }
+        val speaker = speakerChoice ?: (videoCall && headset == null)
+        val target = if (speaker) {
+            devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        } else {
+            headset ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+        }
+        // A device can disappear between listing and selecting it.
+        target?.let { runCatching { audio.setCommunicationDevice(it) } }
+        _speakerOn.value = speaker
     }
 
     override fun close() {
@@ -319,7 +364,9 @@ class WebRtcVoiceEngine @Inject constructor(
         track = null
         source = null
         factory = null
+        audio.unregisterAudioDeviceCallback(deviceCallback)
         audio.clearCommunicationDevice()
+        _speakerOn.value = false
         audio.mode = AudioManager.MODE_NORMAL
         _state.value = MediaState.IDLE
     }
