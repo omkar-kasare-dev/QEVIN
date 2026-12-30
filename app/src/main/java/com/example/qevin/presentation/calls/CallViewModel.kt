@@ -48,6 +48,11 @@ class CallViewModel @Inject constructor(
     val speaker = engine.speakerOn
     val media = engine.state
 
+    val signedIn = auth.currentUser
+        .map { it != null }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private var setupJob: Job? = null
     private var sendJob: Job? = null
     private var receiveJob: Job? = null
@@ -99,7 +104,16 @@ class CallViewModel @Inject constructor(
         viewModelScope.launch {
             alerts.hangUpRequests.collect { activeId.value?.let(::hangUp) }
         }
+
+        viewModelScope.launch {
+            alerts.declineRequests.collect {
+                val ui = state.value ?: return@collect
+                if (ui.incoming && ui.call.status == "ringing") decline(ui.call.id)
+            }
+        }
     }
+
+
 
     private fun observeFor(uid: String): Flow<CallUi?> {
         val active = activeId.flatMapLatest { id ->

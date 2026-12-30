@@ -12,7 +12,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.qevin.domain.repository.MediaState
 import com.example.qevin.presentation.call.CallViewModel
-
+import androidx.compose.runtime.saveable.rememberSaveable
 private fun permissionsFor(video: Boolean): Array<String> = listOfNotNull(
     Manifest.permission.RECORD_AUDIO,
     Manifest.permission.CAMERA.takeIf { video },
@@ -29,6 +29,8 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel())
     val muted by viewModel.muted.collectAsStateWithLifecycle()
     val speaker by viewModel.speaker.collectAsStateWithLifecycle()
     val cameraOn by viewModel.cameraOn.collectAsStateWithLifecycle()
+    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    var askedForNotifications by rememberSaveable { mutableStateOf(false) }
 
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(context, permission) ==
@@ -68,6 +70,19 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel())
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(signedIn) {
+        if (signedIn && !askedForNotifications &&
+            !granted(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            askedForNotifications = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val ui = state ?: return

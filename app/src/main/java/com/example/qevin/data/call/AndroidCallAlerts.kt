@@ -33,6 +33,8 @@ class AndroidCallAlerts @Inject constructor(
 
     private val hangUps = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val hangUpRequests: Flow<Unit> = hangUps
+    private val declines = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val declineRequests: Flow<Unit> = declines
 
     private var phase = CallPhase.NONE
     private var name = ""
@@ -64,6 +66,12 @@ class AndroidCallAlerts @Inject constructor(
 
     fun requestHangUp() {
         hangUps.tryEmit(Unit)
+    }
+
+    fun requestDecline() {
+        // Also clears a notification left over from a closed app.
+        notifications.cancel(INCOMING_ID)
+        declines.tryEmit(Unit)
     }
 
     /** The service is gone, whatever the reason. */
@@ -143,8 +151,14 @@ class AndroidCallAlerts @Inject constructor(
         PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun incomingNotification(): Notification =
-        Notification.Builder(context, INCOMING)
+    private fun incomingNotification(): Notification {
+        val decline = PendingIntent.getService(
+            context, 2,
+            Intent(context, CallService::class.java).setAction(CallService.ACTION_DECLINE),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return Notification.Builder(context, INCOMING)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle(name)
             .setContentText(
@@ -154,8 +168,10 @@ class AndroidCallAlerts @Inject constructor(
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openApp())
+            .addAction(Notification.Action.Builder(null, "Decline", decline).build())
             .setOngoing(true)
             .build()
+    }
 
     fun ongoingNotification(): Notification {
         val hangUp = PendingIntent.getService(
@@ -180,5 +196,6 @@ class AndroidCallAlerts @Inject constructor(
         private const val ONGOING = "calls_ongoing"
         private const val INCOMING = "calls_incoming"
         private const val OLD_INCOMING = "Incoming call. Tap to open QEVIN."
+
     }
 }
