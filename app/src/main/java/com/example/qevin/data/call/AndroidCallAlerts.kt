@@ -36,6 +36,8 @@ class AndroidCallAlerts @Inject constructor(
 
     private var phase = CallPhase.NONE
     private var name = ""
+
+    private var video = false
     private var serviceRequested = false
     private var ringtone: Ringtone? = null
     private var tone: ToneGenerator? = null
@@ -44,6 +46,8 @@ class AndroidCallAlerts @Inject constructor(
     var foreground = false
 
     init {
+        notifications.deleteNotificationChannel(OLD_INCOMING)
+
         notifications.createNotificationChannel(
             NotificationChannel(ONGOING, "Ongoing calls", NotificationManager.IMPORTANCE_LOW)
         )
@@ -62,11 +66,18 @@ class AndroidCallAlerts @Inject constructor(
         hangUps.tryEmit(Unit)
     }
 
-    override fun show(phase: CallPhase, name: String) {
+    /** The service is gone, whatever the reason. */
+    fun onServiceStopped() {
+        foreground = false
+        serviceRequested = false
+    }
+
+    override fun show(phase: CallPhase, name: String, video: Boolean) {
         val phaseChanged = phase != this.phase
-        if (!phaseChanged && name == this.name) return
+        if (!phaseChanged && name == this.name && video == this.video) return
         this.phase = phase
         this.name = name
+        this.video = video
 
         if (phaseChanged) {
             stopSounds()
@@ -122,7 +133,7 @@ class AndroidCallAlerts @Inject constructor(
     }
 
     private fun stopService() {
-        serviceRequested = false
+        onServiceStopped()
         context.stopService(Intent(context, CallService::class.java))
     }
 
@@ -136,7 +147,10 @@ class AndroidCallAlerts @Inject constructor(
         Notification.Builder(context, INCOMING)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle(name)
-            .setContentText("Incoming voice call. Tap to open QEVIN.")
+            .setContentText(
+                if (video) "Incoming video call. Tap to open QEVIN."
+                else "Incoming voice call. Tap to open QEVIN."
+            )
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openApp())
@@ -164,6 +178,7 @@ class AndroidCallAlerts @Inject constructor(
         const val ONGOING_ID = 41
         private const val INCOMING_ID = 42
         private const val ONGOING = "calls_ongoing"
-        private const val INCOMING = "Incoming call. Tap to open QEVIN."
+        private const val INCOMING = "calls_incoming"
+        private const val OLD_INCOMING = "Incoming call. Tap to open QEVIN."
     }
 }

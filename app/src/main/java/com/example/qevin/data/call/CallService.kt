@@ -41,7 +41,7 @@ class CallService : Service() {
     }
 
     override fun onDestroy() {
-        alerts.foreground = false
+        alerts.onServiceStopped()
         super.onDestroy()
     }
 

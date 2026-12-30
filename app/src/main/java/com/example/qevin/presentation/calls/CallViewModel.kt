@@ -54,6 +54,8 @@ class CallViewModel @Inject constructor(
     private var timeoutJob: Job? = null
     private var busy = false
     private var answerApplied = false
+    /** A hung-up call the server hasn't confirmed yet. */
+    private var unsavedEnd: String? = null
 
     val state: StateFlow<CallUi?> = auth.currentUser
         .map { it?.id }
@@ -91,7 +93,7 @@ class CallViewModel @Inject constructor(
                     ui.incoming -> CallPhase.INCOMING
                     else -> CallPhase.OUTGOING
                 }
-                alerts.show(phase, ui?.name.orEmpty())
+                alerts.show(phase, ui?.name.orEmpty(), ui?.call?.video == true)
             }
         }
         viewModelScope.launch {
@@ -299,6 +301,7 @@ class CallViewModel @Inject constructor(
     }
 
     fun hangUp(callId: String) {
+        unsavedEnd = callId
         dismissed.value = dismissed.value + callId
         if (activeId.value == callId) activeId.value = null
         release()
@@ -324,6 +327,7 @@ class CallViewModel @Inject constructor(
             for (attempt in 0..waits.size) {
                 try {
                     calls.setStatus(callId, status)
+                    if (unsavedEnd == callId) unsavedEnd = null
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
@@ -350,7 +354,7 @@ class CallViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        activeId.value?.let(calls::finishInBackground)
+        (activeId.value ?: unsavedEnd)?.let(calls::finishInBackground)
         release()
         alerts.show(CallPhase.NONE, "")
     }
