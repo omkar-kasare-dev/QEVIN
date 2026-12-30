@@ -455,6 +455,8 @@ class WebRtcVoiceEngine @Inject constructor(
                         _state.value = MediaState.CONNECTED
                     PeerConnection.PeerConnectionState.FAILED ->
                         _state.value = MediaState.FAILED
+                    PeerConnection.PeerConnectionState.DISCONNECTED ->
+                        _state.value = MediaState.RECONNECTING
                     else -> Unit
                 }
             }

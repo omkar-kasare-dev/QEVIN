@@ -3,7 +3,7 @@ package com.example.qevin.domain.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class MediaState { IDLE, CONNECTING, CONNECTED, FAILED }
+enum class MediaState { IDLE, CONNECTING, CONNECTED, RECONNECTING, FAILED }
 
 interface VoiceEngine {
     val state: StateFlow<MediaState>

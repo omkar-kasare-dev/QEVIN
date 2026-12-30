@@ -97,6 +97,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel())
         ringing = ringing,
         incomingRinging = ringingForMe,
         connected = media == MediaState.CONNECTED,
+        reconnecting = media == MediaState.RECONNECTING || media == MediaState.FAILED,
         muted = muted,
         speaker = speaker,
         cameraOn = cameraOn,

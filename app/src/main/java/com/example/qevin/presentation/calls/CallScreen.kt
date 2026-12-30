@@ -48,6 +48,7 @@ internal fun CallScreen(
     ringing: Boolean,
     incomingRinging: Boolean,
     connected: Boolean,
+    reconnecting: Boolean,
     muted: Boolean,
     speaker: Boolean,
     cameraOn: Boolean,
@@ -66,6 +67,7 @@ internal fun CallScreen(
     val status = when {
         incomingRinging -> if (video) "Incoming video call" else "Incoming voice call"
         ringing -> "Calling…"
+        reconnecting -> "Reconnecting…"
         connected -> "Connected"
         else -> "Connecting…"
     }
@@ -120,7 +122,7 @@ internal fun CallScreen(
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (showRemote && connected) {
+                if (showRemote && (connected || reconnecting)) {
                     // Name stays in the corner so the picture isn't covered.
                     Column(
                         Modifier

@@ -60,6 +60,7 @@ class CallViewModel @Inject constructor(
     private var busy = false
     private var answerApplied = false
     /** A hung-up call the server hasn't confirmed yet. */
+    private var hasConnected = false
     private var unsavedEnd: String? = null
 
     val state: StateFlow<CallUi?> = auth.currentUser
@@ -82,12 +83,22 @@ class CallViewModel @Inject constructor(
     init {
         viewModelScope.launch { state.collect { it?.let(::applyAnswer) } }
         viewModelScope.launch {
-            engine.state.collect { mediaState ->
-                if (mediaState == MediaState.FAILED) {
-                    _events.tryEmit("Couldn't connect the call on this network.")
-                    activeId.value?.let(::hangUp)
+            engine.state
+                .onEach { if (it == MediaState.CONNECTED) hasConnected = true }
+                .map { it == MediaState.RECONNECTING || it == MediaState.FAILED }
+                .distinctUntilChanged()
+                .collectLatest { broken ->
+                    // A recovery cancels the wait below.
+                    if (!broken) return@collectLatest
+                    val dropped = hasConnected
+                    if (dropped) delay(RECONNECT_GRACE_MS)
+                    val id = activeId.value ?: return@collectLatest
+                    _events.tryEmit(
+                        if (dropped) "The connection was lost."
+                        else "Couldn't connect the call on this network."
+                    )
+                    hangUp(id)
                 }
-            }
         }
 
         viewModelScope.launch {
@@ -330,6 +341,7 @@ class CallViewModel @Inject constructor(
         timeoutJob?.cancel()
         engine.close()
         answerApplied = false
+        hasConnected = false
         busy = false
         _muted.value = false
         _cameraOn.value = true
@@ -371,5 +383,9 @@ class CallViewModel @Inject constructor(
         (activeId.value ?: unsavedEnd)?.let(calls::finishInBackground)
         release()
         alerts.show(CallPhase.NONE, "")
+    }
+
+    private companion object {
+        const val RECONNECT_GRACE_MS = 15_000L
     }
 }
