@@ -301,6 +301,16 @@ class WebRtcVoiceEngine @Inject constructor(
         return description.description
     }
 
+    override suspend fun createRestartOffer(): String {
+        val pc = checkNotNull(connection)
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+        }
+        val description = create { pc.createOffer(it, constraints) }
+        set { pc.setLocalDescription(it, description) }
+        return description.description
+    }
+
     override suspend fun createAnswer(offer: String): String {
         val pc = checkNotNull(connection)
         set {
@@ -324,24 +334,21 @@ class WebRtcVoiceEngine @Inject constructor(
         val candidate = IceCandidate(ice.sdpMid, ice.sdpMLineIndex, ice.candidate)
         val pc = synchronized(lock) {
             val current = connection ?: return
-            if (!remoteDescriptionSet) {
-                pendingCandidates.add(candidate)
-                return
-            }
+            // Kept for the whole call, for use after a restart.
+            pendingCandidates.add(candidate)
+            if (!remoteDescriptionSet) return
             current
         }
-        // Outside the lock, because WebRTC callbacks also take it.
         pc.addIceCandidate(candidate)
     }
 
     private fun flushCandidates(pc: PeerConnection) {
-        val queued = synchronized(lock) {
+        val saved = synchronized(lock) {
             if (connection !== pc) return
             remoteDescriptionSet = true
-            pendingCandidates.toList().also { pendingCandidates.clear() }
+            pendingCandidates.toList()
         }
-        android.util.Log.w("QEVIN_TEST", "Queued: ${queued.size}")
-        queued.forEach { pc.addIceCandidate(it) }
+        saved.forEach { pc.addIceCandidate(it) }
     }
 
     override fun localCandidates(): Flow<IceData> = candidates.receiveAsFlow()

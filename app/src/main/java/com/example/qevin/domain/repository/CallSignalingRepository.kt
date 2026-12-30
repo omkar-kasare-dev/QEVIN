@@ -34,7 +34,7 @@ interface CallSignalingRepository {
     /** Ends a call even if the screen that started it is gone. Best effort. */
     fun finishInBackground(callId: String)
 
-    suspend fun offerRestart(callId: String, offer: String)
+    suspend fun offerRestart(callId: String, offer: String): Int
     suspend fun answerRestart(callId: String, attempt: Int, answer: String)
     fun observeRestart(callId: String): Flow<CallRestart?>
 

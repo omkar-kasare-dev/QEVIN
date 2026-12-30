@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlinx.coroutines.coroutineScope
 
 data class DialRequest(val conversationId: String, val video: Boolean)
 data class CallUi(val call: CallSession, val incoming: Boolean, val name: String)
@@ -56,6 +57,8 @@ class CallViewModel @Inject constructor(
     private var setupJob: Job? = null
     private var sendJob: Job? = null
     private var receiveJob: Job? = null
+
+    private var restartJob: Job? = null
     private var timeoutJob: Job? = null
     private var busy = false
     private var answerApplied = false
@@ -256,6 +259,7 @@ class CallViewModel @Inject constructor(
                 calls.accept(call.id, engine.createAnswer(offer))
                 sendCandidates(call.id, call.calleeId)
                 receiveJob = viewModelScope.launch { receiveCandidates(call.id, call.calleeId) }
+                restartJob = viewModelScope.launch { answerRestarts(call.id) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CallNotRingingException) {
@@ -283,6 +287,7 @@ class CallViewModel @Inject constructor(
         receiveJob = viewModelScope.launch {
             try {
                 engine.acceptAnswer(answer)
+                restartJob = viewModelScope.launch { offerRestarts(ui.call.id) }
                 receiveCandidates(ui.call.id, ui.call.callerId)
             } catch (e: CancellationException) {
                 throw e
@@ -313,6 +318,67 @@ class CallViewModel @Inject constructor(
             .collect(engine::addRemoteCandidate)
     }
 
+    // Caller side: offer a new route while the connection is broken.
+    private suspend fun offerRestarts(callId: String): Unit = coroutineScope {
+        var attempt = 0
+        var applied = 0
+
+        launch {
+            calls.observeRestart(callId)
+                .catch { log("Restart", it) }
+                .collect { restart ->
+                    val answer = restart?.answer ?: return@collect
+                    if (restart.attempt != attempt || attempt == applied) return@collect
+                    applied = attempt
+                    try {
+                        engine.acceptAnswer(answer)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log("Restart answer", e)
+                    }
+                }
+        }
+
+        engine.state
+            .map { it == MediaState.RECONNECTING || it == MediaState.FAILED }
+            .distinctUntilChanged()
+            .collectLatest { broken ->
+                if (!broken || !hasConnected) return@collectLatest
+                // A short drop may recover by itself.
+                delay(2_000L)
+                while (true) {
+                    try {
+                        attempt = calls.offerRestart(callId, engine.createRestartOffer())
+                        Log.w("QEVIN_CALL", "Restart sent")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log("Restart offer", e)
+                    }
+                    delay(6_000L)
+                }
+            }
+    }
+
+    // Callee side: answer each new offer.
+    private suspend fun answerRestarts(callId: String) {
+        calls.observeRestart(callId)
+            .catch { log("Restart", it) }
+            .filterNotNull()
+            .distinctUntilChangedBy { it.attempt }
+            .collectLatest { restart ->
+                if (restart.answer != null) return@collectLatest
+                try {
+                    calls.answerRestart(callId, restart.attempt, engine.createAnswer(restart.offer))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("Restart answer", e)
+                }
+            }
+    }
+
     fun toggleMute() {
         _muted.value = !_muted.value
         engine.setMuted(_muted.value)
@@ -339,6 +405,7 @@ class CallViewModel @Inject constructor(
         sendJob?.cancel()
         receiveJob?.cancel()
         timeoutJob?.cancel()
+        restartJob?.cancel()
         engine.close()
         answerApplied = false
         hasConnected = false
@@ -386,6 +453,6 @@ class CallViewModel @Inject constructor(
     }
 
     private companion object {
-        const val RECONNECT_GRACE_MS = 15_000L
+        const val RECONNECT_GRACE_MS = 20_000L
     }
 }

@@ -276,14 +276,14 @@ class CallSignalingRepositoryImpl @Inject constructor(
     private fun restartRef(callId: String) =
         calls.document(callId).collection("restart").document("current")
 
-    override suspend fun offerRestart(callId: String, offer: String) {
+    override suspend fun offerRestart(callId: String, offer: String): Int {
         val ref = restartRef(callId)
-        firestore.runTransaction { transaction ->
+        return firestore.runTransaction { transaction ->
             val attempt = (transaction.get(ref).getLong("attempt") ?: 0L) + 1
             // Replaces the whole document, which removes the old answer.
             transaction.set(ref, mapOf("attempt" to attempt, "offer" to offer))
-            Unit
-        }.await()
+            attempt
+        }.await().toInt()
     }
 
     override suspend fun answerRestart(callId: String, attempt: Int, answer: String) {
