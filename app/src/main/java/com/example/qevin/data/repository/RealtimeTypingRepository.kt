@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import com.example.qevin.core.logging.logSafely
 @Singleton
 class RealtimeTypingRepository @Inject constructor(
     private val database: FirebaseDatabase
@@ -40,7 +40,7 @@ class RealtimeTypingRepository @Inject constructor(
             }
         } catch (e: Exception) {
             // For example, an ID with characters Realtime Database forbids.
-            Log.w(TAG, "Typing write skipped", e)
+            logSafely(TAG, "Typing write skipped", e)
         }
     }
 
@@ -59,7 +59,7 @@ class RealtimeTypingRepository @Inject constructor(
                 }
 
                 override fun onCancelled(error: DatabaseError) {
-                    Log.w(TAG, "Typing read cancelled: ${error.message}")
+                    Log.w(TAG, "Typing read cancelled: ${error.code}")
                     trySend(emptySet())
                 }
             }
@@ -78,7 +78,7 @@ class RealtimeTypingRepository @Inject constructor(
             .distinctUntilChanged()
             .onStart { emit(emptySet()) }
             .catch {
-                Log.w(TAG, "Typing observation failed", it)
+                logSafely(TAG, "Typing observation failed", it)
                 emit(emptySet())
             }
 

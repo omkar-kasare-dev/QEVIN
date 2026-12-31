@@ -255,14 +255,8 @@ class WebRtcVoiceEngine @Inject constructor(
 
     override fun createView(context: Context, local: Boolean): View {
         val view = SurfaceViewRenderer(context)
-       // view.init(egl.eglBaseContext, null)
-        view.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
-            override fun onFirstFrameRendered() = Unit
-            override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
-                val side = if (local) "local" else "remote"
-                android.util.Log.w("QEVIN_TEST", "$side: ${width}x$height")
-            }
-        })
+
+        view.init(egl.eglBaseContext, null)
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
         synchronized(lock) {
             if (local) {

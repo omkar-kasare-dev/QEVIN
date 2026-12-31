@@ -28,6 +28,7 @@ import com.example.qevin.domain.crypto.RecipientKeyInvalidException
 import com.example.qevin.domain.crypto.RecipientKeyMissingException
 import com.example.qevin.domain.crypto.UnsupportedConversationException
 import com.example.qevin.domain.model.OutboxFailureReason
+import com.example.qevin.core.logging.logSafely
 /**
  * Sends queued messages in order, retrying transient failures with backoff.
  * Lives as long as the app process. Call [start] from any screen; repeated
@@ -78,7 +79,7 @@ class OutboxProcessor @Inject constructor(
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    Log.e(TAG, "Outbox pass failed", exception)
+                    logSafely(TAG, "Outbox pass failed", exception)
                 }
             }
         }
@@ -161,11 +162,11 @@ class OutboxProcessor @Inject constructor(
                 }
                 .onFailure { error ->
                     if (isTransient(error)) {
-                        Log.w(TAG, "Send will be retried: ${error.message}")
+                        logSafely(TAG, "Send will be retried", error)
                         blockedConversations += message.conversationId
                         needsRetry = true
                     } else {
-                        Log.e(TAG, "Send rejected", error)
+                        logSafely(TAG, "Send rejected", error)
                         dao.markFailed(message.localId, failureReasonOf(error).name)
                     }
                 }
