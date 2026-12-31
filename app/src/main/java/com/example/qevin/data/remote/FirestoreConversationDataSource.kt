@@ -1,6 +1,7 @@
 package com.example.qevin.data.remote
 
 import android.util.Log
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.data.remote.model.ConversationDocument
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationsSnapshot
@@ -88,7 +89,7 @@ class FirestoreConversationDataSource @Inject constructor(
                 )
                 ?.toDomainOrNull(document.id)
         } catch (exception: RuntimeException) {
-            Log.w(TAG, "Skipping invalid conversation ${document.id}", exception)
+            logSafely(TAG, "Skipping invalid conversation", exception)
             null
         }
     }

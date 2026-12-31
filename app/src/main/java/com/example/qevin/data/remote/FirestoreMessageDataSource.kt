@@ -1,6 +1,7 @@
 package com.example.qevin.data.remote
 
 import android.util.Log
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.data.remote.model.ConversationDocument
 import com.example.qevin.data.remote.model.MessageDocument
 import com.example.qevin.data.remote.model.StoredMessage
@@ -227,7 +228,7 @@ class FirestoreMessageDataSource @Inject constructor(
                     isPending = document.metadata.hasPendingWrites()
                 )
         } catch (exception: RuntimeException) {
-            Log.w(TAG, "Skipping invalid message ${document.id}", exception)
+            logSafely(TAG, "Skipping invalid message", exception)
             null
         }
     }

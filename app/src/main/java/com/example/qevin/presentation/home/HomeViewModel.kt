@@ -3,6 +3,7 @@ package com.example.qevin.presentation.home
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationType
 import com.example.qevin.domain.model.ParticipantProfile
@@ -141,11 +142,11 @@ class HomeViewModel @Inject constructor(
             profileRepository.ensureProfile(profile)
                 .onSuccess { created ->
                     if (created) {
-                        Log.i(TAG, "Created missing profile for ${user.id.take(6)}")
+                        Log.i(TAG, "Created missing profile")
                     }
                 }
                 .onFailure { error ->
-                    Log.w(TAG, "Ensure-profile failed", error)
+                    logSafely(TAG, "Ensure-profile failed", error)
                     // Allow another attempt on retry() or the next Home start.
                     if (profileEnsuredFor == user.id) profileEnsuredFor = null
                 }

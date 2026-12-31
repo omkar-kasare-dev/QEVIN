@@ -1,6 +1,7 @@
 package com.example.qevin.data.remote
 
 import android.util.Log
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.data.remote.model.CallHistoryDocument
 import com.example.qevin.domain.model.CallHistory
 import com.example.qevin.domain.model.CallHistorySnapshot
@@ -66,11 +67,11 @@ class FirestoreCallDataSource @Inject constructor(
                 ?.toDomainOrNull(document.id)
 
             if (call == null) {
-                Log.w(TAG, "Skipping invalid call record ${document.id}")
+                Log.w(TAG, "Skipping invalid call record")
             }
             call
         } catch (exception: RuntimeException) {
-            Log.w(TAG, "Skipping unreadable call record ${document.id}", exception)
+            logSafely(TAG, "Skipping unreadable call record", exception)
             null
         }
     }
