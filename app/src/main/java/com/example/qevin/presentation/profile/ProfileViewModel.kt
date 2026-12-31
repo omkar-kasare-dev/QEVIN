@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import android.net.Uri
+import com.example.qevin.core.logging.logSafely
 import javax.inject.Inject
 import com.example.qevin.domain.repository.ProfileImageRepository
 import java.io.File
@@ -555,11 +556,7 @@ class ProfileViewModel @Inject constructor(
                     throw exception
                 }
 
-                android.util.Log.e(
-                    "ProfileViewModel",
-                    "Failed to remove profile image",
-                    exception
-                )
+                logSafely("ProfileViewModel", "Failed to remove profile image", exception)
             }
         }
     }

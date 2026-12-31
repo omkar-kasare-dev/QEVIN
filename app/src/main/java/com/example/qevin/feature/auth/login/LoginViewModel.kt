@@ -49,7 +49,7 @@ class LoginViewModel @Inject constructor(
         val error = validateLoginInput(identifier, password)
 
         if (error != null) {
-            Log.w(TAG, "Input validation failed: $error")
+            Log.w(TAG, "Input validation failed")
 
             _uiState.update {
                 it.copy(errorMessage = error)
@@ -184,11 +184,7 @@ class LoginViewModel @Inject constructor(
                     },
 
                     onFailure = { exception ->
-                        Log.e(
-                            TAG,
-                            "Firebase authentication FAILED",
-                            exception
-                        )
+                        logSafely(TAG, "Firebase authentication failed", exception)
 
                         _uiState.update {
                             it.copy(
@@ -208,11 +204,7 @@ class LoginViewModel @Inject constructor(
 
             } catch (exception: Exception) {
 
-                Log.e(
-                    TAG,
-                    "Unexpected exception during login",
-                    exception
-                )
+                logSafely(TAG, "Unexpected exception during login", exception)
 
                 _uiState.update {
                     it.copy(

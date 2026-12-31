@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.data.outbox.NetworkMonitor
 import com.example.qevin.domain.model.KeyStatus
 import com.example.qevin.domain.repository.AuthRepository
@@ -90,7 +91,7 @@ class QEVINApplication : Application() {
                 if (foreground) uid else null
             }
                 .distinctUntilChanged()
-                .catch { Log.w("QEVIN_PRESENCE", "Presence coordinator failed", it) }
+                .catch { logSafely("QEVIN_PRESENCE", "Presence coordinator failed", it) }
                 .collectLatest { activeUid ->
                     if (activeUid != null) {
                         presenceRepository.runOwnPresence(activeUid)
@@ -114,7 +115,7 @@ class QEVINApplication : Application() {
         // Sign-out or user switch: drop in-memory state, including decrypted text.
         appScope.launch {
             signedInUid
-                .catch { Log.w("QEVIN_E2EE", "Key sign-out watcher failed", it) }
+                .catch { logSafely("QEVIN_E2EE", "Key sign-out watcher failed", it) }
                 .collect { uid ->
                     if (uid == null) encryptionKeyRepository.clear()
                     messageRepository.clearLocalCaches()
@@ -126,7 +127,7 @@ class QEVINApplication : Application() {
                 if (online) uid else null
             }
                 .distinctUntilChanged()
-                .catch { Log.w("QEVIN_E2EE", "Key bootstrap failed", it) }
+                .catch { logSafely("QEVIN_E2EE", "Key bootstrap failed", it) }
                 .collectLatest { uid ->
                     if (uid != null) encryptionKeyRepository.ensureKeys(uid)
                 }
@@ -160,7 +161,7 @@ class QEVINApplication : Application() {
                 if (uid != null && fingerprint != null && online) uid to fingerprint else null
             }
                 .distinctUntilChanged()
-                .catch { Log.w("QEVIN_E2EE", "Backup watcher failed", it) }
+                .catch { logSafely("QEVIN_E2EE", "Backup watcher failed", it) }
                 .collectLatest { ready ->
                     if (ready != null) keyBackupRepository.syncIfNeeded(ready.first)
                 }
