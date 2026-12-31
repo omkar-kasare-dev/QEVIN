@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationType
 import com.example.qevin.domain.model.ParticipantProfile
@@ -106,7 +107,7 @@ class GroupInfoViewModel @Inject constructor(
                     } else {
                         profileRepository.observeParticipantProfiles(uids)
                             .catch { error ->
-                                if (!leaving) Log.w(TAG, "Member profile listener failed", error)
+                                if (!leaving) logSafely(TAG, "Member profile listener failed", error)
                             }
                     }
                 }
@@ -126,7 +127,7 @@ class GroupInfoViewModel @Inject constructor(
 
             conversationRepository.observeConversation(conversationId)
                 .catch { error ->
-                    if (!leaving) Log.w(TAG, "Group listener failed", error)
+                    if (!leaving) logSafely(TAG, "Group listener failed", error)
                     conversation.value = null
                     loading.value = false
                 }
@@ -160,7 +161,7 @@ class GroupInfoViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.renameGroup(conversationId, name)
                 .onFailure { error ->
-                    Log.e(TAG, "Rename failed", error)
+                    logSafely(TAG, "Rename failed", error)
                     _events.tryEmit(
                         GroupInfoEvent.Error("Couldn't rename the group. Check your connection.")
                     )
@@ -183,7 +184,7 @@ class GroupInfoViewModel @Inject constructor(
                     _events.tryEmit(GroupInfoEvent.Left)
                 }
                 .onFailure { error ->
-                    Log.e(TAG, "Leave failed", error)
+                    logSafely(TAG, "Leave failed", error)
                     leaving = false
                     busy.value = false
                     _events.tryEmit(
@@ -201,7 +202,7 @@ class GroupInfoViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.makeAdmin(conversationId, memberUid, uid)
                 .onFailure { error ->
-                    Log.e(TAG, "Make admin failed", error)
+                    logSafely(TAG, "Make admin failed", error)
                     _events.tryEmit(
                         GroupInfoEvent.Error("Couldn't make this person an admin. Check your connection.")
                     )
@@ -218,7 +219,7 @@ class GroupInfoViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.removeMember(conversationId, memberUid, uid)
                 .onFailure { error ->
-                    Log.e(TAG, "Remove member failed", error)
+                    logSafely(TAG, "Remove member failed", error)
                     _events.tryEmit(
                         GroupInfoEvent.Error("Couldn't remove this person. Check your connection.")
                     )

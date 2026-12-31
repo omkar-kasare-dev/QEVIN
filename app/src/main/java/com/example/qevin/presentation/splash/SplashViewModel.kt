@@ -3,6 +3,7 @@ package com.example.qevin.presentation.splash
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -57,7 +58,7 @@ class SplashViewModel @Inject constructor(
                 throw exception
 
             } catch (exception: Exception) {
-                Log.e(TAG, "Session check failed", exception)
+                logSafely(TAG, "Session check failed", exception)
 
                 _destination.value = SplashDestination.ONBOARDING
             }

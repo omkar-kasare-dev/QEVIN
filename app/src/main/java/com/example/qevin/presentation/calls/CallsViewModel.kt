@@ -3,6 +3,7 @@ package com.example.qevin.presentation.calls
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.CallHistory
 import com.example.qevin.domain.model.ParticipantProfile
 import com.example.qevin.domain.repository.AuthRepository
@@ -135,7 +136,7 @@ class CallsViewModel @Inject constructor(
                 lastUid = uid
             }
             .catch { error ->
-                Log.e(TAG, "Call history listener failed", error)
+                logSafely(TAG, "Call history listener failed", error)
                 emit(
                     ListState(
                         isLoading = false,
@@ -167,7 +168,7 @@ class CallsViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
-                    Log.w(TAG, "Profile fetch failed", error)
+                    logSafely(TAG, "Profile fetch failed", error)
                     if (lastUid == uid) requestedUids -= missing
                 }
         }

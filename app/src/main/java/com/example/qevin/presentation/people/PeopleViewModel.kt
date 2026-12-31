@@ -3,6 +3,7 @@ package com.example.qevin.presentation.people
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.Conversation
 import com.example.qevin.domain.model.ConversationType
 import com.example.qevin.domain.model.ParticipantProfile
@@ -107,7 +108,7 @@ class PeopleViewModel @Inject constructor(
                 contacts = buildContacts(uid, snapshot.conversations, profiles, online, blocked)
             )
         }.catch { error ->
-            Log.e(TAG, "People listener failed", error)
+            logSafely(TAG, "People listener failed", error)
             emit(
                 PeopleUiState(
                     isLoading = false,
@@ -133,7 +134,7 @@ class PeopleViewModel @Inject constructor(
                             if (activeUid == uid) profileCache.update { it + fetched }
                         }
                         .map { }
-                        .catch { error -> Log.w(TAG, "Profile listener failed", error) }
+                        .catch { error -> logSafely(TAG, "Profile listener failed", error) }
                 }
             }
             .onStart { emit(Unit) }

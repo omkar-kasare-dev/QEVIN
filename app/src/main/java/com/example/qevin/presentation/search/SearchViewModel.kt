@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.ConversationIds
 import com.example.qevin.domain.model.DeviceContact
 import com.example.qevin.domain.model.ParticipantProfile
@@ -400,7 +401,7 @@ class SearchViewModel @Inject constructor(
             }
 
             val contacts = contactSyncRepository.readDeviceContacts().getOrElse { error ->
-                Log.w(TAG, "Reading contacts failed", error)
+                logSafely(TAG, "Reading contacts failed", error)
                 fail("Couldn't read your contacts.")
                 return@launch
             }
@@ -410,7 +411,7 @@ class SearchViewModel @Inject constructor(
                 emptyMap()
             } else {
                 contactSyncRepository.findRegistered(numbers, uid).getOrElse { error ->
-                    Log.w(TAG, "Contact lookup failed", error)
+                    logSafely(TAG, "Contact lookup failed", error)
                     fail("Couldn't check who is on QEVIN. Check your connection.")
                     return@launch
                 }

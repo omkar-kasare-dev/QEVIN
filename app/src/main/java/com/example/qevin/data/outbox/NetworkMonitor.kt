@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.qevin.core.logging.logSafely
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +43,7 @@ class NetworkMonitor @Inject constructor(
             )
         } catch (exception: SecurityException) {
             // Missing ACCESS_NETWORK_STATE. Assume online and rely on retries.
-            Log.w(TAG, "Network state unavailable. Add ACCESS_NETWORK_STATE.", exception)
+            logSafely(TAG, "Network state unavailable. Add ACCESS_NETWORK_STATE.", exception)
             _isOnline.value = true
         }
     }

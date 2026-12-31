@@ -3,6 +3,7 @@ package com.example.qevin.presentation.group
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.model.ConversationType
 import com.example.qevin.domain.model.ParticipantProfile
 import com.example.qevin.domain.repository.AuthRepository
@@ -121,7 +122,7 @@ class NewGroupViewModel @Inject constructor(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.w(TAG, "Loading contacts failed", exception)
+                logSafely(TAG, "Loading contacts failed", exception)
                 null
             }
 
@@ -181,7 +182,7 @@ class NewGroupViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
-                    Log.w(TAG, "User search failed", error)
+                    logSafely(TAG, "User search failed", error)
                     _uiState.update {
                         it.copy(candidates = emptyList(), isSearching = false, searchFailed = true)
                     }

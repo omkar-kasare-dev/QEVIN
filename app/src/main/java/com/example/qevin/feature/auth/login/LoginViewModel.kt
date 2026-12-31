@@ -3,6 +3,7 @@ package com.example.qevin.feature.auth.login
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.qevin.core.logging.logSafely
 import com.example.qevin.domain.repository.AuthRepository
 import com.example.qevin.domain.usecase.ValidateLoginInputUseCase
 import com.example.qevin.feature.auth.common.AuthUiEvent
@@ -78,7 +79,7 @@ class LoginViewModel @Inject constructor(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e(TAG, "Failed to send login event", exception)
+                logSafely(TAG, "Failed to send login event", exception)
             }
         }
     }

@@ -207,7 +207,7 @@ class HomeViewModel @Inject constructor(
                             if (lastUid == uid) profileCache.update { it + fetched }
                         }
                         .map { }
-                        .catch { error -> Log.w(TAG, "Profile listener failed", error) }
+                        .catch { error -> logSafely(TAG, "Profile listener failed", error) }
                 }
             }
             .onStart { emit(Unit) }
@@ -253,7 +253,7 @@ class HomeViewModel @Inject constructor(
             .catch { error ->
                 // A missing index logs a FAILED_PRECONDITION message with a
                 // link to create it.
-                Log.e(TAG, "Conversation listener failed", error)
+                logSafely(TAG, "Conversation listener failed", error)
                 emit(
                     ListState(
                         isLoading = false,
