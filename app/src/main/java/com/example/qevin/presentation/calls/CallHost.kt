@@ -29,6 +29,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel())
     val muted by viewModel.muted.collectAsStateWithLifecycle()
     val speaker by viewModel.speaker.collectAsStateWithLifecycle()
     val cameraOn by viewModel.cameraOn.collectAsStateWithLifecycle()
+    val duration by viewModel.duration.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     var askedForNotifications by rememberSaveable { mutableStateOf(false) }
 
@@ -98,6 +99,7 @@ fun CallHost(viewModel: CallViewModel = hiltViewModel())
         incomingRinging = ringingForMe,
         connected = media == MediaState.CONNECTED,
         reconnecting = media == MediaState.RECONNECTING || media == MediaState.FAILED,
+        duration = duration,
         muted = muted,
         speaker = speaker,
         cameraOn = cameraOn,

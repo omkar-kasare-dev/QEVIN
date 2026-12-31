@@ -38,6 +38,7 @@ import com.example.qevin.core.designsystem.color.QevinDarkPalette
 import com.example.qevin.presentation.progress.QevinMessageWave
 import com.example.qevin.presentation.progress.QevinOrbitalLoader
 import com.example.qevin.presentation.progress.QevinParticleRing
+import android.text.format.DateUtils
 
 private val colors = QevinDarkPalette
 
@@ -49,6 +50,7 @@ internal fun CallScreen(
     incomingRinging: Boolean,
     connected: Boolean,
     reconnecting: Boolean,
+    duration: Long,
     muted: Boolean,
     speaker: Boolean,
     cameraOn: Boolean,
@@ -68,7 +70,7 @@ internal fun CallScreen(
         incomingRinging -> if (video) "Incoming video call" else "Incoming voice call"
         ringing -> "Calling…"
         reconnecting -> "Reconnecting…"
-        connected -> "Connected"
+        connected -> DateUtils.formatElapsedTime(duration)
         else -> "Connecting…"
     }
 

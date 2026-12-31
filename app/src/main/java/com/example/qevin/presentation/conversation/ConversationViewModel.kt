@@ -229,7 +229,7 @@ class ConversationViewModel @Inject constructor(
                     } else {
                         profileRepository.observeParticipantProfiles(uids)
                             .map { fetched -> uids to fetched }
-                            .catch { error -> Log.w(TAG, "Name listener failed", error) }
+                            .catch { error -> logFailure("Name listener failed", error) }
                     }
                 }
                 .collect { (uids, fetched) ->
@@ -420,7 +420,6 @@ class ConversationViewModel @Inject constructor(
             // IDs such as "rahul" are neither, so they stay blocked.
             val isDirect = ConversationIds.otherParticipant(conversationId, uid) != null
             if (!isDirect && !conversationExists.value) {
-                Log.d(TAG, "Sending not supported for '$conversationId'.")
                 _errors.tryEmit("Sending messages isn't available in this conversation.")
                 return@launch
             }
@@ -466,7 +465,7 @@ class ConversationViewModel @Inject constructor(
 
             messageRepository.deleteMessage(conversationId, messageId, uid)
                 .onFailure { error ->
-                    Log.w(TAG, "Delete failed", error)
+                    logFailure("Delete failed", error)
                     _errors.tryEmit(
                         when ((error as? FirebaseFirestoreException)?.code) {
                             FirebaseFirestoreException.Code.UNAVAILABLE ->
@@ -491,7 +490,7 @@ class ConversationViewModel @Inject constructor(
 
             hiddenMessageRepository.hide(uid, conversationId, messageId)
                 .onFailure { error ->
-                    Log.w(TAG, "Hide failed", error)
+                    logFailure("Hide failed", error)
                     _errors.tryEmit("Couldn't remove the message.")
                 }
         }
@@ -522,7 +521,7 @@ class ConversationViewModel @Inject constructor(
                     archiveOwner?.let { requestSystemNames(page, it) }
                 }
                 .onFailure { error ->
-                    Log.w(TAG, "Loading older messages failed", error)
+                    logFailure("Loading older messages failed", error)
                     olderFailed.value = true
                 }
             loadingOlder.value = false
@@ -598,7 +597,7 @@ class ConversationViewModel @Inject constructor(
                         (confirmed + outgoing).sortedBy { it.first ?: Long.MAX_VALUE }
                     )
                 }.catch { error ->
-                    Log.w(TAG, "Message listener failed", error)
+                    logFailure("Message listener failed", error)
                     emit(emptyList())
                 }
             }
@@ -836,6 +835,14 @@ class ConversationViewModel @Inject constructor(
             ?: profile.username?.takeIf { it.isNotBlank() }
             ?: UNKNOWN_NAME
 
+    // Log failure
+    /** Logs only the exception class and, for Firestore, the error code. */
+    private fun logFailure(what: String, error: Throwable) {
+        val code = (error as? FirebaseFirestoreException)?.code
+        val suffix = code?.let { " ($it)" }.orEmpty()
+        Log.w(TAG, "$what: ${error.javaClass.simpleName}$suffix")
+    }
+
     // --------------------------------------------------
     // HEADER
     // --------------------------------------------------
@@ -883,7 +890,7 @@ class ConversationViewModel @Inject constructor(
                     Log.i(TAG, "Access to the group was lost: removed")
                     removedFromGroup.value = true
                 } else {
-                    Log.w(TAG, "Conversation listener failed", error)
+                    logFailure("Conversation listener failed", error)
                 }
                 emit(Lookup<Conversation>(done = true))
             }
@@ -896,7 +903,7 @@ class ConversationViewModel @Inject constructor(
         return profileRepository.observeParticipantProfiles(setOf(otherUid))
             .map { profiles -> Lookup(done = true, value = profiles[otherUid]) }
             .catch { error ->
-                Log.w(TAG, "Profile listener failed", error)
+                logFailure("Profile listener failed", error)
                 emit(Lookup<ParticipantProfile>(done = true))
             }
             .onStart { emit(Lookup<ParticipantProfile>(done = false)) }
@@ -986,7 +993,7 @@ class ConversationViewModel @Inject constructor(
             messageRepository.markConversationRead(conversationId, uid)
                 .onSuccess { markReadFailedAt = 0L }
                 .onFailure { error ->
-                    Log.w(TAG, "Mark-as-read failed", error)
+                    logFailure("Mark-as-read failed", error)
                     markReadFailedAt = SystemClock.elapsedRealtime()
                 }
         }

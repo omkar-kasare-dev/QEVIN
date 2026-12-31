@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlinx.coroutines.coroutineScope
+import android.os.SystemClock
 
 data class DialRequest(val conversationId: String, val video: Boolean)
 data class CallUi(val call: CallSession, val incoming: Boolean, val name: String)
@@ -48,6 +49,10 @@ class CallViewModel @Inject constructor(
     val muted = _muted.asStateFlow()
     val speaker = engine.speakerOn
     val media = engine.state
+
+    private val _duration = MutableStateFlow(0L)
+    val duration = _duration.asStateFlow()
+    private var timerJob: Job? = null
 
     val signedIn = auth.currentUser
         .map { it != null }
@@ -87,7 +92,12 @@ class CallViewModel @Inject constructor(
         viewModelScope.launch { state.collect { it?.let(::applyAnswer) } }
         viewModelScope.launch {
             engine.state
-                .onEach { if (it == MediaState.CONNECTED) hasConnected = true }
+                .onEach {
+                    if (it == MediaState.CONNECTED) {
+                        hasConnected = true
+                        startTimer()
+                    }
+                }
                 .map { it == MediaState.RECONNECTING || it == MediaState.FAILED }
                 .distinctUntilChanged()
                 .collectLatest { broken ->
@@ -400,6 +410,18 @@ class CallViewModel @Inject constructor(
         update(callId, "ended")
     }
 
+    private fun startTimer() {
+        if (timerJob?.isActive == true) return
+        // Not affected by changes to the phone's clock.
+        val startedAt = SystemClock.elapsedRealtime()
+        timerJob = viewModelScope.launch {
+            while (true) {
+                _duration.value = (SystemClock.elapsedRealtime() - startedAt) / 1_000L
+                delay(1_000L)
+            }
+        }
+    }
+
     private fun release() {
         setupJob?.cancel()
         sendJob?.cancel()
@@ -412,6 +434,8 @@ class CallViewModel @Inject constructor(
         busy = false
         _muted.value = false
         _cameraOn.value = true
+        timerJob?.cancel()
+        _duration.value = 0L
     }
 
     private fun update(callId: String, status: String) {
